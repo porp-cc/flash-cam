@@ -376,11 +376,11 @@ try {
     const path = new URL('../site/sw.js', import.meta.url);
     const original = await readFile(path, 'utf8');
     try {
-      await writeFile(path, original.replace("const VERSION = '0.6.3';", "const VERSION = '0.6.4-test';"));
+      await writeFile(path, original.replace("const VERSION = '0.6.4';", "const VERSION = '0.6.5-test';"));
       await page.evaluate(async () => (await navigator.serviceWorker.ready).update());
       await page.waitForFunction(async () => {
         const keys = await caches.keys();
-        return keys.some(key => key.includes('checkpoint-shell-0.6.4-test')) && !keys.some(key => key.includes('checkpoint-shell-0.6.3'));
+        return keys.some(key => key.includes('checkpoint-shell-0.6.5-test')) && !keys.some(key => key.includes('checkpoint-shell-0.6.4'));
       });
       assert.ok((await data(page)).groups['出发']);
       console.log('PASS service worker updates and clears older shell without erasing lists');

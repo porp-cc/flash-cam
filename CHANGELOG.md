@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.6.4
+
+- BSI 改用即時圖源 `jb2sgbsic.jpg`（舊的 `jb2sgbsic1.jpg` 停在 2025-11-12）。仍經圖片讀取服務代理以便 OCR。
+
 ## v0.6.3
 
 - BSI 改經圖片讀取服務載入：CloudFront 為這張圖快取了沒有 CORS 標頭的壓縮版本，瀏覽器直接讀取會被擋，OCR 無法執行。
