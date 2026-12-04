@@ -51,6 +51,8 @@ try {
   await page.goto(base);
   assert.deepEqual(await page.locator('#tabs button').allTextContents(), ['全部', '去', '回']);
   await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+  await page.waitForFunction(() => document.querySelectorAll('#grid article').length >= 12);
+  assert.deepEqual([...new Set(await page.locator('#grid .source-tag').allTextContents())].sort(), ['btj','cp']);
   const cdp = await context.newCDPSession(page);
   assert.deepEqual((await cdp.send('Page.getInstallabilityErrors')).installabilityErrors, []);
   assert.ok((await cdp.send('Page.getAppManifest')).url.endsWith('/flash-cam/manifest.json'));
@@ -76,9 +78,14 @@ try {
   await page.locator('#close').click();
   await page.getByRole('button', {name: '周末', exact: true}).click();
   await pictures(page, 2);
+  await page.getByRole('button', {name: '去', exact: true}).click();
+  assert.deepEqual(await page.locator('#grid h2').allTextContents(), ['去', '周末']);
+  assert.equal(await page.locator('#grid article').count(), 3);
+  await page.getByRole('button', {name: '去', exact: true}).click();
   await page.getByRole('button', {name: '全部', exact: true}).click();
-  await pictures(page, 2);
+  assert.equal(await page.locator('#grid article').count(), 12);
   await page.getByRole('button', {name: '周末', exact: true}).click();
+  await pictures(page, 2);
   console.log('PASS groups, actual CCTV photos, deduplication and both ordering controls');
 
   await picture.dblclick();
@@ -155,11 +162,36 @@ try {
   await page.locator('#close').click();
   console.log('PASS group rename, deletion, JSON export and import');
 
+  await page.locator('#manage').click();
+  await page.getByRole('button', {name: '编辑 JB → SG · Causeway', exact: true}).click();
+  const roiFrame = page.locator('#roi-stage');
+  await roiFrame.waitFor({state:'visible'});
+  const rect = await roiFrame.boundingBox();
+  await page.mouse.move(rect.x + rect.width * .25, rect.y + rect.height * .15);
+  await page.mouse.down();
+  await page.mouse.move(rect.x + rect.width * .75, rect.y + rect.height * .45, {steps:6});
+  await page.mouse.up();
+  assert.equal(await page.locator('#roi-box').isVisible(), true);
+  await page.locator('#camera-form button').last().click();
+  const area = (await data(page)).overrides.jb2sgcw.roi;
+  assert.ok(area.every((value, i) => Math.abs(value - [25,15,50,30][i]) < 2));
+  await page.getByRole('button', {name: '加副本 JB → SG · Causeway', exact: true}).click();
+  assert.equal((await data(page)).groups['出发'].length, 3);
+  await page.locator('#close').click();
+  assert.equal(await page.locator('#grid article').count(), 3);
+  assert.notEqual(await page.locator('#grid img').first().evaluate(el=>el.style.transform), await page.locator('#grid img').nth(1).evaluate(el=>el.style.transform));
+  await page.locator('#manage').click();
+  await page.getByRole('button', {name: '移除 JB → SG · Causeway · 副本 2', exact:true}).click();
+  await page.locator('#close').click();
+  console.log('PASS visual ROI drawing and independent zoom on two copies within one list');
+
   if (!archive) {
     await page.locator('#manage').click();
     await page.locator('#group').selectOption('回');
+    await page.locator('#worker-enabled').uncheck();
     await page.getByRole('checkbox', {name: 'LTA · Woodlands 2701', exact: true}).check();
     await page.locator('#close').click();
+    await page.getByRole('button', {name: '出发', exact: true}).click();
     await page.getByRole('button', {name: '回', exact: true}).click();
     await pictures(page, 1);
     assert.match(await age.textContent(), /CORS/);
@@ -179,7 +211,7 @@ try {
   const phone = await browser.newContext(devices['Pixel 7']);
   await registerArchive(phone);
   const mobile = await phone.newPage();
-  await mobile.addInitScript(value => localStorage.setItem('checkpoint-view', JSON.stringify(value)), {...exported, tab: '出发'});
+  await mobile.addInitScript(value => localStorage.setItem('checkpoint-view', JSON.stringify(value)), {...exported, tab: '出发', selectedLists: ['出发']});
   await mobile.goto(base);
   await pictures(mobile, 2);
   for (const cols of [1, 2, 3]) {
@@ -196,18 +228,33 @@ try {
   await cdpMobile.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: touch(25)});
   await cdpMobile.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
   await mobile.waitForFunction(() => document.querySelector('#grid .pic').dataset.zoomed === 'true');
+  await mobile.getByRole('button', {name:'全部',exact:true}).tap();
+  await mobile.locator('#cols').selectOption('1');
+  const scrollPic = mobile.locator('#grid .pic').nth(1);
+  await scrollPic.dblclick();
+  assert.equal(await scrollPic.getAttribute('data-zoomed'), 'true');
+  const scrollBox = await scrollPic.boundingBox();
+  const x = scrollBox.x + scrollBox.width * .5;
+  const y = scrollBox.y + scrollBox.height * .8;
+  await cdpMobile.send('Input.dispatchTouchEvent', {type:'touchStart', touchPoints:[{id:1,x,y}]});
+  for (let distance = 15; distance <= 180; distance += 15) {
+    await cdpMobile.send('Input.dispatchTouchEvent', {type:'touchMove', touchPoints:[{id:1,x,y:y-distance}]});
+    await mobile.waitForTimeout(15);
+  }
+  await cdpMobile.send('Input.dispatchTouchEvent', {type:'touchEnd', touchPoints:[]});
+  await mobile.waitForFunction(() => scrollY > 70);
   await phone.close();
-  console.log('PASS mobile 1/2/3 columns and two-finger gesture');
+  console.log('PASS mobile 1/2/3 columns, two-finger zoom and native single-finger scrolling on a zoomed photo');
 
   if (process.env.TEST_PWA_UPDATE) {
     const path = new URL('../site/sw.js', import.meta.url);
     const original = await readFile(path, 'utf8');
     try {
-      await writeFile(path, original.replace("const VERSION = '0.4.0';", "const VERSION = '0.4.1-test';"));
+      await writeFile(path, original.replace("const VERSION = '0.5.0';", "const VERSION = '0.5.1-test';"));
       await page.evaluate(async () => (await navigator.serviceWorker.ready).update());
       await page.waitForFunction(async () => {
         const keys = await caches.keys();
-        return keys.some(key => key.includes('checkpoint-shell-0.4.1-test')) && !keys.some(key => key.includes('checkpoint-shell-0.4.0'));
+        return keys.some(key => key.includes('checkpoint-shell-0.5.1-test')) && !keys.some(key => key.includes('checkpoint-shell-0.5.0'));
       });
       assert.ok((await data(page)).groups['出发']);
       console.log('PASS service worker updates and clears older shell without erasing lists');
