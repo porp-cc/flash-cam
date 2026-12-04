@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {activeIds, catalog, entryCamera, entrySlot, legacyRegions, listEntries, normalize, parseRegions, position, renameGroup, roi, roiSourceKey, toggleList, visibleLists, zoomKey} from '../site/model.js';
 import {freshness, parseStamp, retryAt} from '../site/time.js';
-import worker, {allowedSource} from '../worker/index.js';
+import worker, {allowedSource, OcrBackup} from '../worker/index.js';
+import {frameIssue} from '../site/view.js';
+import {backupKeys, decryptProfiles, encryptProfiles, mergeProfileChanges, newPairingCode} from '../site/ocr-sync.js';
 
 test('defaults, v3 migration, deduplication, rename and JSON round trip', () => {
   assert.deepEqual(Object.keys(normalize().groups), ['去', '回']);
@@ -92,4 +94,74 @@ test('OCR profiles follow a camera source, migrate and survive sharing JSON', ()
   assert.deepEqual(catalog([camera],options,imported).get('cam').roi,[10,15,40,20]);
   const updated = {...camera,url:'https://images.example/new.jpg'};
   assert.deepEqual(catalog([updated],options,imported).get('cam').roi,[0,0,45,10]);
+});
+
+test('end-to-end encryption and revision-checked private backup on the Worker', async () => {
+  const code = newPairingCode();
+  const first = await backupKeys(code);
+  const second = await backupKeys(code);
+  const other = await backupKeys(newPairingCode());
+  const old = new Map([['private-camera-profile',[14,26,30,18]]]);
+  const payload = await encryptProfiles(first.key, old);
+  assert.ok(!JSON.stringify(payload).includes('private-camera-profile'));
+  assert.notEqual(first.token, code);
+  assert.deepEqual(await decryptProfiles(second.key, payload),old);
+  await assert.rejects(() => decryptProfiles(other.key, payload));
+  const storage = new Map();
+  const env = {
+    ALLOWED_ORIGINS:'https://porp-cc.github.io',
+    OCR_LIMITER:{limit:async () => ({success:true})},
+    OCR_BACKUPS:{
+      idFromName:name => name,
+      get:name => ({fetch:async (url,options) => {
+        if (!storage.has(name)) storage.set(name,new Map());
+        const record = storage.get(name);
+        const db = {get:key => record.get(key), put:(key,value) => record.set(key,value), delete:key => record.delete(key), transaction:fn => fn()};
+        return new OcrBackup({storage:db}).fetch(new Request(url, options));
+      }})
+    }
+  };
+  const end = 'https://test.workers.dev/ocr-backup';
+  const origin = env.ALLOWED_ORIGINS;
+  const call = (method, access = first.token, extra = {}, body, requestOrigin = origin) => worker.fetch(new Request(end, {method,
+    headers:{Origin:requestOrigin,...(access ? {Authorization:'Bearer ' + access} : {}),...extra},body}),env,{});
+  assert.equal((await call('GET','','')).status,401);
+  assert.equal((await call('GET',first.token,{},undefined,'https://invalid.example')).status,403);
+  const preflight = await call('OPTIONS','','');
+  assert.equal(preflight.status,400);
+  const cors = await call('OPTIONS','',{'Access-Control-Request-Method':'PUT','Access-Control-Request-Headers':'authorization, content-type, if-match'});
+  assert.equal(cors.status,204);
+  assert.equal(cors.headers.get('Access-Control-Allow-Origin'),origin);
+  const headers = {'Content-Type':'application/json','If-None-Match':'*'};
+  const created = await call('PUT',first.token,headers,JSON.stringify(payload));
+  assert.equal(created.status,204);
+  const rev = created.headers.get('ETag');
+  assert.equal((await call('GET',other.token)).status,404);
+  const loaded = await call('GET',second.token);
+  assert.equal(loaded.status,200);
+  assert.match(loaded.headers.get('Cache-Control'),/no-store/);
+  assert.deepEqual(await decryptProfiles(second.key,await loaded.json()),old);
+  assert.equal((await call('PUT',first.token,headers,JSON.stringify(payload))).status,412);
+  const merged = mergeProfileChanges(new Map([['another-camera',null],...old]),old,new Map([['private-camera-profile',{mode:'last-modified',roi:null}]]));
+  const updated = await encryptProfiles(first.key,merged);
+  assert.equal((await call('PUT',first.token,{'Content-Type':'application/json','If-Match':rev},JSON.stringify(updated))).status,204);
+  assert.equal((await call('PUT',first.token,{'Content-Type':'application/json','If-Match':rev},JSON.stringify(payload))).status,412);
+  assert.equal((await call('DELETE',first.token)).status,204);
+  assert.equal((await call('GET',second.token)).status,404);
+});
+
+test('a marked camera uses upstream metadata and preserves its visual OCR region', () => {
+  const camera = {id:'cam',name:'Camera',url:'https://images.example/frame.jpg'};
+  const profile = {mode:'last-modified',roi:[0,0,65,10]};
+  const parsed = parseRegions([[roiSourceKey(camera),profile]]);
+  const adjusted = catalog([camera],normalize(),parsed).get('cam');
+  assert.equal(adjusted.useLastModified,true);
+  assert.deepEqual(adjusted.roi,[0,0,65,10]);
+});
+
+test('timestamp warnings explain a future stamp, with silence for a marked source', () => {
+  const future = {stamp: Date.now() + 120000, camera:{}};
+  assert.equal(frameIssue(future).label,'時間戳異常');
+  assert.match(frameIssue(future).detail,/快超過 1 分鐘/);
+  assert.equal(frameIssue({ocrError:'时间戳解析失败',camera:{useLastModified:true}}),null);
 });
