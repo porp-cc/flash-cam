@@ -49,7 +49,7 @@
       "name": "JB → SG · BSI",
       "url": "https://d11n1mem5q9w3d.cloudfront.net/jb2sgbsic1.jpg",
       "minimumSeconds": 60,
-      "proxy": false,
+      "proxy": true,
       "source": "btj",
       "roi": [
         0,
