@@ -1,0 +1,217 @@
+
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {mkdtemp, readFile, writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+const require = createRequire(import.meta.url);
+const {chromium, devices} = require(process.env.PLAYWRIGHT_PATH || 'playwright');
+const profile = await mkdtemp(join(tmpdir(), 'checkpoint-test-'));
+const primary = await chromium.launchPersistentContext(profile, {
+  executablePath: process.env.CHROME_BIN, headless: true, args: ['--no-sandbox'], viewport: {width: 1440, height: 900}, acceptDownloads: true
+});
+const browser = primary.browser();
+const base = process.env.CHECKPOINT_URL || 'http://127.0.0.1:8765/flash-cam/';
+const archive = process.env.CCTV_FIXTURES;
+const context = primary;
+const images = ['jb2sgcw', 'sg2jbcw'];
+let failure = '';
+let requested = 0;
+
+async function registerArchive(ctx) {
+  if (!archive) return;
+  await ctx.route(/cloudfront\.net\/.*\.jpg/, async route => {
+    const id = new URL(route.request().url()).pathname.slice(1, -4);
+    if (images.includes(id)) requested++;
+    if (failure && id === 'jb2sgcw') {
+      await route.fulfill({status: Number(failure), headers: {'access-control-allow-origin': '*', 'access-control-expose-headers': 'Retry-After', 'retry-after': '240'}});
+      return;
+    }
+    try {
+      await route.fulfill({status: 200, headers: {'access-control-allow-origin': '*'}, contentType: 'image/jpeg', body: await readFile(join(archive, id + '.jpg'))});
+    } catch {
+      await route.fulfill({status: 404});
+    }
+  });
+}
+await registerArchive(context);
+const page = await context.newPage();
+const unexpected = [];
+page.on('pageerror', error => unexpected.push(error.message));
+const picture = page.locator('#grid .pic').first();
+const img = picture.locator('img');
+const data = tab => tab.evaluate(() => JSON.parse(localStorage.getItem('checkpoint-view')));
+const accept = (tab, response) => tab.once('dialog', event => event.accept(response));
+const age = page.locator('#grid .age').first();
+const transform = () => img.evaluate(element => element.style.transform);
+async function pictures(tab, count) {
+  await tab.waitForFunction(n => [...document.querySelectorAll('#grid img')].filter(img => img.complete && img.naturalWidth > 0).length === n, count, {timeout: 35000});
+}
+try {
+  await page.goto(base);
+  assert.deepEqual(await page.locator('#tabs button').allTextContents(), ['全部', '去', '回']);
+  await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+  const cdp = await context.newCDPSession(page);
+  assert.deepEqual((await cdp.send('Page.getInstallabilityErrors')).installabilityErrors, []);
+  assert.ok((await cdp.send('Page.getAppManifest')).url.endsWith('/flash-cam/manifest.json'));
+  console.log('PASS Chromium manifest and installability at /flash-cam/');
+  try {
+    const cdpBrowser = await browser.newBrowserCDPSession();
+    await cdpBrowser.send('PWA.install', {manifestId: base, installUrlOrBundleUrl: base});
+    const installed = await cdpBrowser.send('PWA.getOsAppState', {manifestId: base});
+    console.log('PASS Chromium PWA installation', JSON.stringify(installed));
+  } catch (error) { console.log('UNVERIFIED native installation:', error.message); }
+
+  await page.locator('#manage').click();
+  accept(page, '周末');
+  await page.locator('#add').click();
+  await page.getByRole('checkbox', {name: 'JB → SG · Causeway', exact: true}).check();
+  await page.getByRole('checkbox', {name: 'SG → JB · Causeway', exact: true}).check();
+  await page.getByRole('button', {name: 'SG → JB · Causeway 上移', exact: true}).click();
+  assert.deepEqual(await page.locator('#order span').allTextContents(), ['SG → JB · Causeway', 'JB → SG · Causeway']);
+  await page.locator('#order li').first().dragTo(page.locator('#order li').last());
+  assert.deepEqual(await page.locator('#order span').allTextContents(), ['JB → SG · Causeway', 'SG → JB · Causeway']);
+  await page.locator('#group').selectOption('去');
+  await page.getByRole('checkbox', {name: 'SG → JB · Causeway', exact: true}).check();
+  await page.locator('#close').click();
+  await page.getByRole('button', {name: '周末', exact: true}).click();
+  await pictures(page, 2);
+  await page.getByRole('button', {name: '全部', exact: true}).click();
+  await pictures(page, 2);
+  await page.getByRole('button', {name: '周末', exact: true}).click();
+  console.log('PASS groups, actual CCTV photos, deduplication and both ordering controls');
+
+  await picture.dblclick();
+  const bounds = await picture.boundingBox();
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width / 2 + 70, bounds.y + bounds.height / 2 + 45, {steps: 7});
+  await page.mouse.up();
+  await page.mouse.wheel(0, -100);
+  await page.waitForTimeout(200);
+  const view = await transform();
+  assert.match(view, /scale\(2\.3\)/);
+  assert.doesNotMatch(view, /translate\(0%,0%\)/);
+  await page.evaluate(() => {
+    window.__img = document.querySelector('#grid img');
+    const now = Date.now;
+    window.__clockShift = 0;
+    Date.now = () => now() + window.__clockShift;
+  });
+  await page.evaluate(() => { window.__clockShift = 65000; });
+  const response = page.waitForResponse(result => result.url().includes('jb2sgcw.jpg'));
+  await page.locator('#refresh').click();
+  await response;
+  await pictures(page, 2);
+  assert.equal(await transform(), view);
+  assert.ok(await page.evaluate(() => document.querySelector('#grid img') === window.__img));
+  if (archive) {
+    failure = '429';
+    await page.evaluate(() => { window.__clockShift += 65000; });
+    await page.locator('#refresh').click();
+    await page.waitForFunction(() => document.querySelector('#grid .image-error').textContent.includes('429'));
+    const before = requested;
+    await page.evaluate(() => { window.__clockShift += 65000; });
+    await page.locator('#refresh').click();
+    await page.waitForTimeout(400);
+    assert.ok(requested - before <= 1);
+    failure = '403';
+    await page.evaluate(() => { window.__clockShift += 300000; });
+    await page.locator('#refresh').click();
+    await page.waitForFunction(() => document.querySelector('#grid .image-error').textContent.includes('已停止请求'));
+    assert.equal(await transform(), view);
+    await pictures(page, 2);
+    failure = '';
+    console.log('PASS 429 retains old frame; 403 stops and retains old frame');
+  }
+  await picture.dblclick();
+  assert.match(await transform(), /scale\(1\)/);
+  await page.reload();
+  await pictures(page, 2);
+  await picture.dblclick();
+  assert.equal(await transform(), view);
+  await page.getByRole('button', {name: '全屏预览'}).first().click();
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.locator('#full-name').textContent(), 'SG → JB · Causeway');
+  await page.keyboard.press('Escape');
+  console.log('PASS stable refresh, drag/zoom persistence and fullscreen navigation');
+
+  await page.locator('#manage').click();
+  accept(page, '出发');
+  await page.locator('#rename').click();
+  await page.evaluate(() => { const create = URL.createObjectURL.bind(URL); URL.createObjectURL = blob => { if (blob.type === 'application/json') window.__exportedSettings = blob.text(); return create(blob); }; });
+  const downloading = page.waitForEvent('download');
+  await page.locator('#export').click();
+  const download = await downloading;
+  assert.equal(download.suggestedFilename(), 'checkpoint-settings.json');
+  const exported = JSON.parse(await page.evaluate(() => window.__exportedSettings));
+  assert.deepEqual(exported.groups['出发'], images);
+  accept(page);
+  await page.locator('#remove').click();
+  assert.equal((await data(page)).groups['出发'], undefined);
+  accept(page);
+  await page.locator('#file').setInputFiles({name: 'settings.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(exported))});
+  await page.waitForFunction(() => !!JSON.parse(localStorage.getItem('checkpoint-view')).groups['出发']);
+  await page.locator('#close').click();
+  console.log('PASS group rename, deletion, JSON export and import');
+
+  if (!archive) {
+    await page.locator('#manage').click();
+    await page.locator('#group').selectOption('回');
+    await page.getByRole('checkbox', {name: 'LTA · Woodlands 2701', exact: true}).check();
+    await page.locator('#close').click();
+    await page.getByRole('button', {name: '回', exact: true}).click();
+    await pictures(page, 1);
+    assert.match(await age.textContent(), /CORS/);
+    assert.equal((await data(page)).worker, '');
+    await context.setOffline(true);
+    await page.reload();
+    await pictures(page, 1);
+    await context.setOffline(false);
+    console.log('PASS LTA CORS fallback, Worker-unconfigured display and opaque offline frame');
+    await page.getByRole('button', {name: '出发', exact: true}).click();
+  }
+  if (!archive || process.env.TEST_LOCAL_OCR) {
+    await page.waitForFunction(() => [...document.querySelectorAll('#grid .age')].some(item => /UTC\+8$/.test(item.title)), null, {timeout: 45000});
+    console.log('PASS genuine image browser OCR', await page.locator('#grid .age').evaluateAll(items => items.map(item => [item.textContent, item.title])));
+  }
+
+  const phone = await browser.newContext(devices['Pixel 7']);
+  await registerArchive(phone);
+  const mobile = await phone.newPage();
+  await mobile.addInitScript(value => localStorage.setItem('checkpoint-view', JSON.stringify(value)), {...exported, tab: '出发'});
+  await mobile.goto(base);
+  await pictures(mobile, 2);
+  for (const cols of [1, 2, 3]) {
+    await mobile.locator('#cols').selectOption(String(cols));
+    assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert.equal((await mobile.locator('#grid').evaluate(grid => getComputedStyle(grid).gridTemplateColumns)).split(' ').length, cols);
+  }
+  await mobile.locator('#grid .info button').first().tap();
+  const boundsMobile = await mobile.locator('#grid .pic').first().boundingBox();
+  const middle = {x: boundsMobile.x + boundsMobile.width / 2, y: boundsMobile.y + boundsMobile.height / 2};
+  const cdpMobile = await phone.newCDPSession(mobile);
+  const touch = spread => [{id: 1, x: middle.x - spread, y: middle.y}, {id: 2, x: middle.x + spread, y: middle.y}];
+  await cdpMobile.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: touch(8)});
+  await cdpMobile.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: touch(25)});
+  await cdpMobile.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+  await mobile.waitForFunction(() => document.querySelector('#grid .pic').dataset.zoomed === 'true');
+  await phone.close();
+  console.log('PASS mobile 1/2/3 columns and two-finger gesture');
+
+  if (process.env.TEST_PWA_UPDATE) {
+    const path = new URL('../site/sw.js', import.meta.url);
+    const original = await readFile(path, 'utf8');
+    try {
+      await writeFile(path, original.replace("const VERSION = '0.4.0';", "const VERSION = '0.4.1-test';"));
+      await page.evaluate(async () => (await navigator.serviceWorker.ready).update());
+      await page.waitForFunction(async () => {
+        const keys = await caches.keys();
+        return keys.some(key => key.includes('checkpoint-shell-0.4.1-test')) && !keys.some(key => key.includes('checkpoint-shell-0.4.0'));
+      });
+      assert.ok((await data(page)).groups['出发']);
+      console.log('PASS service worker updates and clears older shell without erasing lists');
+    } finally { await writeFile(path, original); }
+  }
+  assert.deepEqual(unexpected, []);
+} finally { await context.close(); }
