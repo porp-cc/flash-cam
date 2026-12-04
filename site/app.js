@@ -856,7 +856,7 @@ $('share-in').onclose = () => { incoming = null; };
 $('share-merge').onclick = () => void applyIncoming(true);
 $('share-replace').onclick = () => void applyIncoming(false);
 
-async function applyIncoming(merge) {
+async function applyIncoming(merge, {quiet = false} = {}) {
   if (!incoming) return;
   const {json, shared} = incoming;
   try {
@@ -874,9 +874,10 @@ async function applyIncoming(merge) {
     }
     await commitSettings(next, profiles);
     $('share-in').close();
-    toast(merge ? '已合併分享的清單。' : '已改用分享的設定。');
+    if (!quiet) toast(merge ? '已合併分享的清單。' : '已改用分享的設定。');
   } catch {
-    $('share-in-status').textContent = '無法套用這份分享，請確認瀏覽器允許儲存資料。';
+    if (quiet) toast('無法載入這組預設設定，請確認瀏覽器允許儲存資料。');
+    else $('share-in-status').textContent = '無法套用這份分享，請確認瀏覽器允許儲存資料。';
   }
 }
 
@@ -1097,7 +1098,20 @@ async function start() {
   render();
   if ($('settings').open) manage();
   refresh();
-  if (location.hash.startsWith('#share=')) {
+  if (location.hash.startsWith('#apply=')) {
+    // Preset shortcuts (such as /commute) load their layout straight away, with no prompt.
+    // Like a share, they keep this device's image service, theme and refresh interval.
+    const code = location.hash.slice('#apply='.length);
+    history.replaceState(null, '', location.pathname + location.search);
+    try {
+      const json = JSON.parse(await decodeShare(code));
+      incoming = {json, shared: normalize(json)};
+      await applyIncoming(false, {quiet: true});
+    } catch {
+      incoming = null;
+      toast('這組預設設定的連結不完整或已損壞。');
+    }
+  } else if (location.hash.startsWith('#share=')) {
     // A share link only opens the merge-or-replace choice; nothing changes until the user picks.
     const code = location.hash.slice('#share='.length);
     history.replaceState(null, '', location.pathname + location.search);

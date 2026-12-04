@@ -461,15 +461,21 @@ try {
     const path = new URL('../site/sw.js', import.meta.url);
     const original = await readFile(path, 'utf8');
     try {
-      await writeFile(path, original.replace("const VERSION = '0.6.10';", "const VERSION = '0.6.11-test';"));
+      await writeFile(path, original.replace("const VERSION = '0.6.11';", "const VERSION = '0.6.12-test';"));
       await page.evaluate(async () => (await navigator.serviceWorker.ready).update());
       await page.waitForFunction(async () => {
         const keys = await caches.keys();
-        return keys.some(key => key.includes('checkpoint-shell-0.6.11-test')) && !keys.some(key => key.includes('checkpoint-shell-0.6.10'));
+        return keys.some(key => key.includes('checkpoint-shell-0.6.12-test')) && !keys.some(key => key.includes('checkpoint-shell-0.6.11'));
       });
       assert.ok((await data(page)).groups['出发']);
       console.log('PASS service worker updates and clears older shell without erasing lists');
     } finally { await writeFile(path, original); }
   }
+  // A preset shortcut loads straight away, with no merge-or-replace prompt.
+  await page.goto(new URL('commute/', base).href);
+  await page.waitForFunction(() => location.hash === '' && JSON.parse(localStorage.getItem('checkpoint-view') || '{}').groups?.['去']?.length === 6);
+  assert.equal(await page.locator('#share-in').isVisible(), false);
+  assert.deepEqual(await page.locator('#tabs [aria-pressed=true]').allTextContents(), ['去']);
+  console.log('PASS /commute shortcut loads its preset without a prompt');
   assert.deepEqual(unexpected, []);
 } finally { await context.close(); }
