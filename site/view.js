@@ -19,7 +19,7 @@ export function button(label, action, title = '') {
   return element;
 }
 
-export function makePicture(camera, tab, settings, persist, sync, swipe) {
+export function makePicture(camera, tab, slot, settings, persist, sync, swipe) {
   const wrap = node('div', 'pic');
   const img = new Image();
   img.alt = camera.name;
@@ -28,21 +28,50 @@ export function makePicture(camera, tab, settings, persist, sync, swipe) {
   const age = node('span', 'age', '等待画面');
   const error = node('span', 'image-error');
   error.hidden = true;
-  wrap.append(img, age, error);
-  const key = zoomKey(tab, camera.id);
+  const notice = node('span', 'image-notice');
+  notice.setAttribute('role', 'status');
+  notice.hidden = true;
+  const overview = node('div', 'zoom-overview');
+  overview.hidden = true;
+  overview.tabIndex = 0;
+  overview.setAttribute('role', 'group');
+  overview.setAttribute('aria-label', '預覽框，可拖曳或用方向鍵移動');
+  const mapImage = new Image();
+  mapImage.alt = '';
+  mapImage.draggable = false;
+  const region = node('span', 'zoom-region');
+  overview.append(mapImage, region);
+  wrap.append(img, age, error, overview, notice);
+  const key = zoomKey(tab, slot);
   const read = () => settings.zoom[key] || {z: 1, x: 0, y: 0, last: {z: 2, x: 0, y: 0}};
   let entry;
   let lastTap;
   let firstPoint;
-  let moved;
   let multiple;
   let painted;
+  let showOverview = false;
+  let mapPointer;
+  let mapOffset = {x: 0, y: 0};
+  let noticeTimer;
+  const overviewButton = button('預覽', () => { showOverview = !showOverview; paint(); }, '切換預覽框');
   const pointers = new Map();
 
   function paint() {
     const {z, x, y} = read();
     img.style.transform = 'translate(' + x * 100 + '%,' + y * 100 + '%) scale(' + z + ')';
     wrap.dataset.zoomed = String(z > 1);
+    overviewButton.disabled = z === 1;
+    overviewButton.setAttribute('aria-pressed', String(z > 1 && showOverview));
+    overview.hidden = !showOverview || z === 1 || !entry?.src;
+    if (!overview.hidden) {
+      if (mapImage.getAttribute('src') !== entry.src) mapImage.src = entry.src;
+      const width = 100 / z;
+      Object.assign(region.style, {
+        width: width + '%', height: width + '%',
+        left: ((.5 - x / z) * 100 - width / 2) + '%',
+        top: ((.5 - y / z) * 100 - width / 2) + '%'
+      });
+    }
   }
 
   function set(next, preserve = false) {
@@ -57,6 +86,51 @@ export function makePicture(camera, tab, settings, persist, sync, swipe) {
   function toggle() {
     const value = read();
     set(value.z > 1 ? {z: 1} : value.last?.z > 1 ? value.last : {z: 2}, true);
+  }
+
+  function mapPoint(event) {
+    const rect = overview.getBoundingClientRect();
+    return {x: (event.clientX - rect.left) / rect.width, y: (event.clientY - rect.top) / rect.height};
+  }
+
+  function moveMap(point) {
+    const {z} = read();
+    set({z, x: (.5 - point.x + mapOffset.x) * z, y: (.5 - point.y + mapOffset.y) * z});
+  }
+
+  overview.onpointerdown = event => {
+    if (event.button !== 0 || mapPointer != null) return;
+    event.stopPropagation();
+    event.preventDefault();
+    mapPointer = event.pointerId;
+    overview.setPointerCapture(event.pointerId);
+    const point = mapPoint(event);
+    const {x, y, z} = read();
+    const offset = {x: point.x - (.5 - x / z), y: point.y - (.5 - y / z)};
+    mapOffset = Math.abs(offset.x) <= .5 / z && Math.abs(offset.y) <= .5 / z ? offset : {x: 0, y: 0};
+    moveMap(point);
+  };
+  overview.onpointermove = event => {
+    if (event.pointerId === mapPointer) moveMap(mapPoint(event));
+  };
+  overview.onpointerup = overview.onpointercancel = overview.onlostpointercapture = () => { mapPointer = null; };
+  for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel', 'dblclick']) {
+    overview.addEventListener(type, event => event.stopPropagation());
+  }
+  overview.onkeydown = event => {
+    const offset = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]}[event.key];
+    if (!offset) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const {z, x, y} = read();
+    set({z, x: x - offset[0] * .08, y: y - offset[1] * .08});
+  };
+
+  function flash(message) {
+    clearTimeout(noticeTimer);
+    notice.textContent = message;
+    notice.hidden = false;
+    noticeTimer = setTimeout(() => { notice.hidden = true; }, 1800);
   }
 
   function metric() {
@@ -80,11 +154,10 @@ export function makePicture(camera, tab, settings, persist, sync, swipe) {
   }
 
   wrap.onpointerdown = event => {
-    if (event.button !== 0 || pointers.size >= 2) return;
+    if (event.pointerType === 'touch' || event.button !== 0 || pointers.size >= 2) return;
     const point = {x: event.clientX, y: event.clientY};
     if (!pointers.size) {
       firstPoint = point;
-      moved = false;
       multiple = false;
     } else multiple = true;
     pointers.set(event.pointerId, point);
@@ -93,7 +166,6 @@ export function makePicture(camera, tab, settings, persist, sync, swipe) {
   wrap.onpointermove = event => {
     if (!pointers.has(event.pointerId)) return;
     const point = {x: event.clientX, y: event.clientY};
-    if (Math.hypot(point.x - firstPoint.x, point.y - firstPoint.y) > 8) moved = true;
     const before = metric();
     pointers.set(event.pointerId, point);
     const after = metric();
@@ -108,14 +180,74 @@ export function makePicture(camera, tab, settings, persist, sync, swipe) {
       swipe(dx < 0 ? 1 : -1);
       return;
     }
-    if (event.pointerType === 'mouse' || moved) return;
-    const now = performance.now();
-    if (lastTap && now - lastTap.time < 300 && Math.hypot(dx + firstPoint.x - lastTap.x, dy + firstPoint.y - lastTap.y) < 30) {
-      toggle();
-      lastTap = null;
-    } else lastTap = {time: now, x: event.clientX, y: event.clientY};
+
   };
   wrap.onpointercancel = wrap.onlostpointercapture = event => pointers.delete(event.pointerId);
+  let touchStart;
+  let previousTouch;
+  let touchDirection;
+  let multiTouch = false;
+
+  function touchMetric(touches) {
+    const a = touches[0];
+    const b = touches[1];
+    if (!a) return null;
+    if (!b) return {x: a.clientX, y: a.clientY, distance: 0};
+    return {x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2,
+      distance: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)};
+  }
+
+  wrap.addEventListener('touchstart', event => {
+    const next = touchMetric(event.touches);
+    if (!touchStart) {
+      touchStart = next;
+      touchDirection = '';
+      multiTouch = false;
+    }
+    multiTouch ||= event.touches.length > 1;
+    previousTouch = next;
+  }, {passive: true});
+
+  wrap.addEventListener('touchmove', event => {
+    const next = touchMetric(event.touches);
+    if (!touchStart || !previousTouch || !next) return;
+    if (next.distance && previousTouch.distance) {
+      if (event.cancelable) event.preventDefault();
+      zoomAt(read().z * next.distance / previousTouch.distance, previousTouch, next);
+    } else if (!multiTouch) {
+      const dx = next.x - touchStart.x;
+      const dy = next.y - touchStart.y;
+      if (!touchDirection && Math.hypot(dx, dy) > 6) touchDirection = Math.abs(dx) > Math.abs(dy) * 1.2 ? 'x' : 'y';
+      if (read().z > 1 && (swipe || touchDirection === 'x')) {
+        zoomAt(read().z, previousTouch, swipe ? next : {...next, y: previousTouch.y});
+      }
+    }
+    previousTouch = next;
+  }, {passive: false});
+
+  wrap.addEventListener('touchend', event => {
+    if (event.touches.length) {
+      previousTouch = touchMetric(event.touches);
+      return;
+    }
+    const start = touchStart;
+    const finish = touchMetric(event.changedTouches);
+    touchStart = previousTouch = null;
+    if (!start || !finish || multiTouch) return;
+    const dx = finish.x - start.x;
+    const dy = finish.y - start.y;
+    if (swipe && read().z === 1 && Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      swipe(dx < 0 ? 1 : -1);
+    } else if (Math.hypot(dx, dy) < 12) {
+      const now = performance.now();
+      if (lastTap && now - lastTap.time < 300 && Math.hypot(finish.x - lastTap.x, finish.y - lastTap.y) < 30) {
+        toggle();
+        lastTap = null;
+      } else lastTap = {...finish, time: now};
+    }
+  }, {passive: true});
+
+  wrap.addEventListener('touchcancel', () => { touchStart = previousTouch = lastTap = null; }, {passive: true});
   wrap.addEventListener('wheel', event => {
     event.preventDefault();
     zoomAt(read().z * (event.deltaY < 0 ? 1.15 : 1 / 1.15), {x: event.clientX, y: event.clientY});
@@ -157,10 +289,11 @@ export function makePicture(camera, tab, settings, persist, sync, swipe) {
     }
     error.textContent = value.error;
     error.hidden = !value.error;
+    paint();
     tick();
   }
 
   paint();
-  return {wrap, key, update, tick, paint, reset: () => set({z: 1}, true)};
+  return {wrap, key, update, tick, paint, flash, overviewButton, reset: () => set({z: 1}, true)};
 }
 

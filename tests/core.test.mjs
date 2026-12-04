@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {activeIds, normalize, position, renameGroup, roi, zoomKey} from '../site/model.js';
+import {activeIds, catalog, entryCamera, entrySlot, legacyRegions, listEntries, normalize, parseRegions, position, renameGroup, roi, roiSourceKey, toggleList, visibleLists, zoomKey} from '../site/model.js';
 import {freshness, parseStamp, retryAt} from '../site/time.js';
 import worker, {allowedSource} from '../worker/index.js';
 
@@ -11,8 +11,8 @@ test('defaults, v3 migration, deduplication, rename and JSON round trip', () => 
   assert.equal(s.zoom[zoomKey('去|北', 'camera')].z, 3);
   assert.ok(renameGroup(s, '去|北', '北'));
   assert.equal(s.tab, '北');
-  s.tab = '全部';
-  assert.deepEqual(activeIds(s, new Map([['camera', true], ['second', true]])), ['camera', 'second']);
+  toggleList(s, '全部');
+  assert.deepEqual(activeIds(s, new Map([['camera', {id:'camera'}], ['second', {id:'second'}]])), ['camera', 'second']);
   assert.deepEqual(normalize(JSON.parse(JSON.stringify(s))), s);
   assert.throws(() => normalize({schema: 5, groups: {}}));
   assert.deepEqual(position({z: 10, x: 6, y: -6}), {z: 8, x: 3.5, y: -3.5});
@@ -60,3 +60,36 @@ test('Worker rejects unmatched origins, hosts, URLs, and rate limited requests',
   assert.equal(preflight.headers.get('Access-Control-Allow-Methods'), 'GET, OPTIONS');
 });
 
+
+test('all available sources, multiselect and independently named duplicate entries', () => {
+  const copy = {id: 'one', slot: 'copy:aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'};
+  const settings = normalize({groups: {去: ['one', copy], 回: ['one', 'retired']}, tab: '去', zoom: {}, custom: {}});
+  const cameras = new Map([
+    ['one', {id: 'one'}], ['new', {id: 'new'}], ['retired', {id: 'retired', unavailable: true}]
+  ]);
+  assert.deepEqual(listEntries('全部', settings, cameras), ['one','new']);
+  assert.deepEqual(listEntries('去', settings, cameras).map(entryCamera), ['one','one']);
+  assert.deepEqual(listEntries('去', settings, cameras).map(entrySlot), ['one',copy.slot]);
+  toggleList(settings, '回');
+  assert.deepEqual(visibleLists(settings), ['去','回']);
+  assert.deepEqual(activeIds(settings,cameras), ['one','retired']);
+  toggleList(settings, '全部');
+  assert.deepEqual(activeIds(settings,cameras), ['one','new']);
+  settings.zoom[zoomKey('去', copy.slot)] = {z: 3, x: .5, y: 0};
+  assert.equal(renameGroup(settings, '去', '新'), true);
+  assert.equal(settings.zoom[zoomKey('新', copy.slot)].z, 3);
+});
+
+test('OCR profiles follow a camera source, migrate and survive sharing JSON', () => {
+  const camera = {id:'cam', name:'Camera', url:'https://images.example/old.jpg', roi:[0,0,45,10]};
+  const options = normalize({groups:{去:['cam'],回:['cam']}, overrides:{cam:{name:'Edited',roi:[10,15,40,20]}}});
+  const profiles = new Map();
+  const migrated = legacyRegions([camera],options,profiles);
+  assert.equal(migrated.length,1);
+  delete migrated[0].roi;
+  const imported = parseRegions(JSON.parse(JSON.stringify([...profiles])));
+  assert.deepEqual(imported.get(roiSourceKey(camera)),[10,15,40,20]);
+  assert.deepEqual(catalog([camera],options,imported).get('cam').roi,[10,15,40,20]);
+  const updated = {...camera,url:'https://images.example/new.jpg'};
+  assert.deepEqual(catalog([updated],options,imported).get('cam').roi,[0,0,45,10]);
+});
