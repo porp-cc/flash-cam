@@ -109,9 +109,9 @@ html{overscroll-behavior-y:none}
 #ocr-json{font:13px/1.4 ui-monospace,monospace;display:block;width:100%;margin:5px 0;padding:7px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--text)}
 #ocr-share-status{font-size:13px;color:var(--muted)}
 
-#private-sync,#archived-sources{margin:10px 0}
-#private-sync summary,#archived-sources summary{cursor:pointer}
-#private-sync p,#ocr-diagnostic,#archive-links{font-size:13px;color:var(--muted)}
+#private-sync{margin:10px 0}
+#private-sync summary{cursor:pointer}
+#private-sync p,#ocr-diagnostic{font-size:13px;color:var(--muted)}
 #private-recovery:not([hidden]),#rename-image form>.grow{display:block}
 #private-pairing-output{font-family:ui-monospace,monospace}
 .info .card-name{background:transparent;border:0;flex:1 1 72px;padding:0;text-align:left;min-width:0;min-height:30px}

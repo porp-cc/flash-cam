@@ -374,23 +374,8 @@ function manage(group = s.tab) {
   $('worker').value = s.worker;
   $('worker-enabled').checked = s.workerEnabled;
   $('worker').placeholder = '留空使用網站預設';
-  drawArchive();
   orderGroup();
   drawCatalog();
-}
-
-function drawArchive() {
-  const links = [...cameras.values()].filter(camera => camera.archivedAt && https(camera.url));
-  $('archived-sources').hidden = links.length === 0;
-  $('archive-links').replaceChildren(...links.map(camera => {
-    const item = node('li');
-    const link = node('a','',camera.name);
-    link.href = camera.url;
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
-    item.append(link, ' · ' + camera.archivedAt);
-    return item;
-  }));
 }
 
 let renaming;

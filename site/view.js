@@ -284,17 +284,12 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
 
   function tick() {
     const mode = entry?.camera?.useLastModified ?? camera.useLastModified;
-    const archived = camera.archivedAt && (entry?.stamp == null || Date.now() - entry.stamp >= 86400000);
-    const issue = archived ? null : frameIssue(entry);
+    const issue = frameIssue(entry);
     const interactive = Boolean(issue && openOcr);
     age.classList.toggle('can-edit', interactive);
     age.tabIndex = interactive ? 0 : -1;
     age.dataset.level = '';
-    if (archived) {
-      age.textContent = '停更畫面';
-      age.dataset.level = 'old';
-      age.title = '上次確認的拍攝時間：' + camera.archivedAt;
-    } else if (mode) {
+    if (mode) {
       const stamp = entry?.lastModified;
       if (stamp != null) {
         const text = new Date(stamp).toLocaleTimeString('zh-TW', {timeZone:'Asia/Singapore', hour:'2-digit',minute:'2-digit',hour12:false});
