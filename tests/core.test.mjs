@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {activeIds, entryCamera, entrySlot, listEntries, normalize, position, renameGroup, roi, toggleList, visibleLists, zoomKey} from '../site/model.js';
+import {activeIds, catalog, entryCamera, entrySlot, legacyRegions, listEntries, normalize, parseRegions, position, renameGroup, roi, roiSourceKey, toggleList, visibleLists, zoomKey} from '../site/model.js';
 import {freshness, parseStamp, retryAt} from '../site/time.js';
 import worker, {allowedSource} from '../worker/index.js';
 
@@ -78,4 +78,18 @@ test('all available sources, multiselect and independently named duplicate entri
   settings.zoom[zoomKey('去', copy.slot)] = {z: 3, x: .5, y: 0};
   assert.equal(renameGroup(settings, '去', '新'), true);
   assert.equal(settings.zoom[zoomKey('新', copy.slot)].z, 3);
+});
+
+test('OCR profiles follow a camera source, migrate and survive sharing JSON', () => {
+  const camera = {id:'cam', name:'Camera', url:'https://images.example/old.jpg', roi:[0,0,45,10]};
+  const options = normalize({groups:{去:['cam'],回:['cam']}, overrides:{cam:{name:'Edited',roi:[10,15,40,20]}}});
+  const profiles = new Map();
+  const migrated = legacyRegions([camera],options,profiles);
+  assert.equal(migrated.length,1);
+  delete migrated[0].roi;
+  const imported = parseRegions(JSON.parse(JSON.stringify([...profiles])));
+  assert.deepEqual(imported.get(roiSourceKey(camera)),[10,15,40,20]);
+  assert.deepEqual(catalog([camera],options,imported).get('cam').roi,[10,15,40,20]);
+  const updated = {...camera,url:'https://images.example/new.jpg'};
+  assert.deepEqual(catalog([updated],options,imported).get('cam').roi,[0,0,45,10]);
 });

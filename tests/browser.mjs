@@ -39,13 +39,13 @@ const page = await context.newPage();
 const unexpected = [];
 page.on('pageerror', error => unexpected.push(error.message));
 const picture = page.locator('#grid .pic').first();
-const img = picture.locator('img');
+const img = picture.locator(':scope > img');
 const data = tab => tab.evaluate(() => JSON.parse(localStorage.getItem('checkpoint-view')));
 const accept = (tab, response) => tab.once('dialog', event => event.accept(response));
 const age = page.locator('#grid .age').first();
 const transform = () => img.evaluate(element => element.style.transform);
 async function pictures(tab, count) {
-  await tab.waitForFunction(n => [...document.querySelectorAll('#grid img')].filter(img => img.complete && img.naturalWidth > 0).length === n, count, {timeout: 35000});
+  await tab.waitForFunction(n => [...document.querySelectorAll('#grid article > .pic > img')].filter(img => img.complete && img.naturalWidth > 0).length === n, count, {timeout: 35000});
 }
 try {
   await page.goto(base);
@@ -100,7 +100,7 @@ try {
   assert.match(view, /scale\(2\.3\)/);
   assert.doesNotMatch(view, /translate\(0%,0%\)/);
   await page.evaluate(() => {
-    window.__img = document.querySelector('#grid img');
+    window.__img = document.querySelector('#grid article > .pic > img');
     const now = Date.now;
     window.__clockShift = 0;
     Date.now = () => now() + window.__clockShift;
@@ -111,7 +111,7 @@ try {
   await response;
   await pictures(page, 2);
   assert.equal(await transform(), view);
-  assert.ok(await page.evaluate(() => document.querySelector('#grid img') === window.__img));
+  assert.ok(await page.evaluate(() => document.querySelector('#grid article > .pic > img') === window.__img));
   if (archive) {
     failure = '429';
     await page.evaluate(() => { window.__clockShift += 65000; });
@@ -173,17 +173,51 @@ try {
   await page.mouse.up();
   assert.equal(await page.locator('#roi-box').isVisible(), true);
   await page.locator('#camera-form button').last().click();
-  const area = (await data(page)).overrides.jb2sgcw.roi;
+  await page.locator('#editor').waitFor({state:'hidden'});
+  assert.equal((await data(page)).overrides.jb2sgcw?.roi, undefined);
+  await page.locator('#ocr-sharing summary').click();
+  const share = page.locator('#ocr-json');
+  await page.waitForFunction(() => document.querySelector('#ocr-json').value.includes('checkpoint-view-ocr'));
+  const regionJson = JSON.parse(await share.inputValue());
+  const [profileKey, area] = regionJson.regions.find(([key]) => key.includes('jb2sgcw'));
   assert.ok(area.every((value, i) => Math.abs(value - [25,15,50,30][i]) < 2));
+  await share.fill(JSON.stringify({...regionJson, regions:[[profileKey, [15,10,25,10]]]}));
+  await page.locator('#ocr-paste').click();
+  await page.waitForFunction(() => document.querySelector('#ocr-share-status').textContent.includes('已套用 1 個圖源'));
+  await page.getByRole('button', {name: '编辑 JB → SG · Causeway', exact:true}).click();
+  await page.locator('#roi-fields summary').click();
+  assert.equal(await page.locator('#roi-x').inputValue(),'15');
+  await page.locator('#editor-close').click();
   await page.getByRole('button', {name: '加副本 JB → SG · Causeway', exact: true}).click();
   assert.equal((await data(page)).groups['出发'].length, 3);
   await page.locator('#close').click();
   assert.equal(await page.locator('#grid article').count(), 3);
-  assert.notEqual(await page.locator('#grid img').first().evaluate(el=>el.style.transform), await page.locator('#grid img').nth(1).evaluate(el=>el.style.transform));
+  assert.notEqual(await page.locator('#grid article > .pic > img').first().evaluate(el=>el.style.transform), await page.locator('#grid article > .pic > img').nth(1).evaluate(el=>el.style.transform));
+  const photo = page.locator('#grid article').first();
+  await photo.getByRole('button',{name:'切換預覽框',exact:true}).click();
+  const inset = await photo.locator('.zoom-overview').boundingBox();
+  const beforeInset = await transform();
+  await page.mouse.click(inset.x + inset.width * .90, inset.y + inset.height * .17);
+  await page.waitForFunction(before => document.querySelector('#grid article > .pic > img').style.transform !== before, beforeInset);
+  assert.match(await transform(), /scale\(2\.3\)/);
+  await photo.getByRole('button',{name:'切換預覽框',exact:true}).click();
   await page.locator('#manage').click();
   await page.getByRole('button', {name: '移除 JB → SG · Causeway · 副本 2', exact:true}).click();
   await page.locator('#close').click();
-  console.log('PASS visual ROI drawing and independent zoom on two copies within one list');
+  console.log('PASS visual ROI, pasted OCR profile, two independent copies and draggable zoom overview');
+  if (archive) {
+    await page.locator('#manage').click();
+    await page.locator('#interval').selectOption('0');
+    await page.locator('#close').click();
+    await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 65000; });
+    const before = requested;
+    const response = page.waitForResponse(result => result.url().includes('jb2sgcw.jpg'));
+    await page.getByRole('button',{name:'刷新 JB → SG · Causeway',exact:true}).click();
+    await response;
+    await page.waitForTimeout(300);
+    assert.equal(requested - before, 1);
+    console.log('PASS single-camera refresh only requests its source');
+  }
 
   if (!archive) {
     await page.locator('#manage').click();
@@ -219,7 +253,7 @@ try {
     assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert.equal((await mobile.locator('#grid').evaluate(grid => getComputedStyle(grid).gridTemplateColumns)).split(' ').length, cols);
   }
-  await mobile.locator('#grid .info button').first().tap();
+  await mobile.getByRole('button',{name:'重置缩放'}).first().tap();
   const boundsMobile = await mobile.locator('#grid .pic').first().boundingBox();
   const middle = {x: boundsMobile.x + boundsMobile.width / 2, y: boundsMobile.y + boundsMobile.height / 2};
   const cdpMobile = await phone.newCDPSession(mobile);
@@ -243,7 +277,21 @@ try {
   }
   await cdpMobile.send('Input.dispatchTouchEvent', {type:'touchEnd', touchPoints:[]});
   await mobile.waitForFunction(() => scrollY > 70);
+  await mobile.evaluate(() => scrollTo(0,0));
+  await mobile.waitForFunction(() => scrollY === 0);
+  const pullPic = await mobile.locator('#grid .pic').first().boundingBox();
+  const px = pullPic.x + pullPic.width / 2;
+  const py = pullPic.y + 32;
+  await cdpMobile.send('Input.dispatchTouchEvent', {type:'touchStart', touchPoints:[{id:1,x:px,y:py}]});
+  for (let distance = 12; distance <= 144; distance += 12) {
+    await cdpMobile.send('Input.dispatchTouchEvent', {type:'touchMove', touchPoints:[{id:1,x:px,y:py+distance}]});
+    await mobile.waitForTimeout(15);
+  }
+  await mobile.waitForFunction(() => document.querySelector('#pull-refresh').textContent === '鬆手刷新');
+  await cdpMobile.send('Input.dispatchTouchEvent', {type:'touchEnd', touchPoints:[]});
+  await mobile.locator('#pull-refresh').waitFor({state:'hidden'});
   await phone.close();
+  console.log('PASS pull-to-refresh gesture from the top');
   console.log('PASS mobile 1/2/3 columns, two-finger zoom and native single-finger scrolling on a zoomed photo');
 
   if (process.env.TEST_PWA_UPDATE) {
