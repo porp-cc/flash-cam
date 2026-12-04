@@ -130,3 +130,9 @@ html{overscroll-behavior-y:none}
 
 #pull-refresh[aria-busy=true]::before{content:'↻';display:inline-block;margin-inline-end:5px;animation:checkpoint-turn .8s linear infinite}
 @media(prefers-reduced-motion:reduce){#pull-refresh[aria-busy=true]::before{animation:none}}
+
+#settings-transfer{width:min(95vw,520px)}
+#settings-transfer [hidden]{display:none}
+#transfer-json-label{display:block;margin:9px 0}
+#transfer-json{display:block;width:100%;font:13px/1.4 ui-monospace,monospace;margin-top:4px;padding:7px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--text)}
+#transfer-status{color:var(--muted);font-size:13px;margin:8px 0 0}

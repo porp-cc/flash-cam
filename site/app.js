@@ -708,8 +708,45 @@ $('worker-form').onsubmit = event => {
   $('notice').textContent = s.worker ? '自訂圖片服務已儲存。' : defaultWorker ? '已恢復網站預設圖片服務。' : '已切换为直接加载。';
   refresh(true);
 };
-$('export').onclick = () => {
-  const url = URL.createObjectURL(new Blob([JSON.stringify({...s, ocrProfiles:[...ocrProfiles]}, null, 2)], {type: 'application/json'}));
+const settingsJson = () => JSON.stringify({...s, ocrProfiles:[...ocrProfiles]}, null, 2);
+const transfer = $('settings-transfer');
+const transferJson = $('transfer-json');
+const transferStatus = $('transfer-status');
+let importingSettings = false;
+
+function openTransfer(isImport) {
+  $('settings-transfer-title').textContent = isImport ? '匯入設定' : '匯出設定';
+  $('transfer-export-actions').hidden = isImport;
+  $('transfer-import-actions').hidden = !isImport;
+  $('transfer-json-label').hidden = !isImport;
+  $('import-apply').hidden = !isImport;
+  transferJson.readOnly = !isImport;
+  transferJson.value = '';
+  transferStatus.textContent = '';
+  transfer.showModal();
+}
+
+$('export').onclick = () => openTransfer(false);
+$('import').onclick = () => openTransfer(true);
+$('transfer-close').onclick = () => transfer.close();
+transfer.onclose = () => { transferJson.value = ''; $('file').value = ''; };
+
+$('export-copy').onclick = async () => {
+  const value = settingsJson();
+  try {
+    await navigator.clipboard.writeText(value);
+    transferStatus.textContent = '完整設定已複製到剪貼簿。';
+  } catch {
+    $('transfer-json-label').hidden = false;
+    transferJson.value = value;
+    transferJson.focus();
+    transferJson.select();
+    transferStatus.textContent = '無法直接存取剪貼簿。已選取設定，可手動複製。';
+  }
+};
+
+$('export-file').onclick = () => {
+  const url = URL.createObjectURL(new Blob([settingsJson()], {type:'application/json'}));
   const link = node('a');
   link.href = url;
   link.download = 'checkpoint-settings.json';
@@ -717,28 +754,65 @@ $('export').onclick = () => {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
+  transferStatus.textContent = '已開始下載設定檔。';
 };
-$('import').onclick = () => $('file').click();
-$('file').onchange = async () => {
-  const file = $('file').files[0];
-  if (!file) return;
+
+$('import-paste').onclick = async () => {
   try {
-    const json = JSON.parse(await file.text());
+    const value = await navigator.clipboard.readText();
+    if (!value.trim()) {
+      transferStatus.textContent = '剪貼簿沒有文字。';
+      return;
+    }
+    transferJson.value = value;
+    transferStatus.textContent = '已貼上，請按「套用貼上的設定」。';
+  } catch {
+    transferStatus.textContent = '無法直接讀取剪貼簿，請長按或使用快捷鍵貼到設定 JSON。';
+  }
+  transferJson.focus();
+};
+
+async function importSettings(value) {
+  if (importingSettings) return;
+  importingSettings = true;
+  try {
+    const json = JSON.parse(value);
     const imported = normalize(json);
-    if (!confirm('用导入文件替换当前设置？')) return;
     const profiles = Array.isArray(json.ocrProfiles) ? parseRegions(json.ocrProfiles) : new Map(ocrProfiles);
+    if (Array.isArray(json.ocrProfiles) && profiles.size !== json.ocrProfiles.length) throw Error('Invalid OCR settings');
     const migrated = legacyRegions(defaults, imported, profiles);
+    if (!confirm('用匯入的資料取代目前設定？')) return;
     if (!await saveRegions(profiles)) throw Error('OCR storage unavailable');
     for (const options of migrated) delete options.roi;
-    saveSettings(imported);
+    try {
+      saveSettings(imported);
+    } catch (error) {
+      await saveRegions(ocrProfiles);
+      throw error;
+    }
     ocrProfiles = profiles;
     privateSync?.schedule();
     Object.assign(s, imported);
     allowSave = true;
     cameraChanged(s.tab);
-    $('notice').textContent = '设置已导入。';
+    transfer.close();
+    $('notice').textContent = '設定已匯入。';
   } catch {
-    $('notice').textContent = '设置文件无法导入。';
+    transferStatus.textContent = '無法匯入設定。請檢查 JSON 格式及瀏覽器儲存權限。';
+  } finally {
+    importingSettings = false;
+  }
+}
+
+$('import-apply').onclick = () => { void importSettings(transferJson.value); };
+$('import-file').onclick = () => $('file').click();
+$('file').onchange = async () => {
+  const file = $('file').files[0];
+  if (!file) return;
+  try {
+    await importSettings(await file.text());
+  } catch {
+    transferStatus.textContent = '無法讀取這個 JSON 檔案。';
   } finally {
     $('file').value = '';
   }
