@@ -34,7 +34,8 @@ if (location.protocol === "file:") {
     <ol id="order" aria-label="摄像头顺序"></ol>
   </section>
   <section>
-    <div class="section-heading"><h3>摄像头</h3><button id="custom">添加图源</button></div>
+    <div class="section-heading"><h3 id="catalog-title">可加入的圖源</h3><button id="custom">添加图源</button></div>
+    <p id="catalog-empty" class="dialog-note" hidden>所有圖源都已加入這個清單。</p>
     <div id="catalog"></div>
   </section>
   <section>
@@ -139,6 +140,12 @@ if (location.protocol === "file:") {
   </div>
   <p class="dialog-note">圖片服務、主題和刷新間隔都維持這台裝置的設定。</p>
   <p id="share-in-status" role="status"></p>
+</dialog>
+<dialog id="adjust" aria-labelledby="adjust-title">
+  <div class="dialog-bar"><h2 id="adjust-title">調整預覽畫面</h2></div>
+  <p class="dialog-note">框內就是主畫面顯示的範圍。拖曳移動，雙指或滾輪縮放，雙擊切換放大。按「儲存」才會套用。</p>
+  <div id="adjust-pic" class="adjust-frame"></div>
+  <div class="row adjust-actions"><button id="adjust-reset" type="button">看全圖</button><span class="grow"></span><button id="adjust-cancel" type="button">取消</button><button id="adjust-save" type="button" class="primary">儲存</button></div>
 </dialog>
 <div id="toast" role="status" hidden></div>
 </body>

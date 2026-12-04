@@ -94,14 +94,17 @@ try {
   await page.locator('#manage').click();
   accept(page, '周末');
   await page.locator('#add').click();
-  await page.getByRole('checkbox', {name: 'JB → SG · Causeway', exact: true}).check();
-  await page.getByRole('checkbox', {name: 'SG → JB · Causeway', exact: true}).check();
+  await page.getByRole('button', {name: '加入 JB → SG · Causeway', exact: true}).click();
+  await page.getByRole('button', {name: '加入 SG → JB · Causeway', exact: true}).click();
+  // Added sources leave the catalog and appear in the list with a preview.
+  assert.equal(await page.getByRole('button', {name: '加入 JB → SG · Causeway', exact: true}).count(), 0);
+  assert.equal(await page.locator('#order .order-thumb').count(), 2);
   await page.getByRole('button', {name: 'SG → JB · Causeway 上移', exact: true}).click();
-  assert.deepEqual(await page.locator('#order span').allTextContents(), ['SG → JB · Causeway', 'JB → SG · Causeway']);
+  assert.deepEqual(await page.locator('#order .order-names > span').allTextContents(), ['SG → JB · Causeway', 'JB → SG · Causeway']);
   await page.locator('#order li').first().dragTo(page.locator('#order li').last());
-  assert.deepEqual(await page.locator('#order span').allTextContents(), ['JB → SG · Causeway', 'SG → JB · Causeway']);
+  assert.deepEqual(await page.locator('#order .order-names > span').allTextContents(), ['JB → SG · Causeway', 'SG → JB · Causeway']);
   await page.locator('#group').selectOption('去');
-  await page.getByRole('checkbox', {name: 'SG → JB · Causeway', exact: true}).check();
+  await page.getByRole('button', {name: '加入 SG → JB · Causeway', exact: true}).click();
   await page.locator('#close').click();
   await page.getByRole('button', {name: '周末', exact: true}).click();
   await pictures(page, 2);
@@ -186,11 +189,21 @@ try {
   assert.doesNotMatch(await page.locator('#full .pic img').evaluate(el => el.style.transform), /scale\(1\)/);
   await page.locator('#exit').click();
   assert.equal(await transform(), view);
+  // A trackpad pinch (ctrl+wheel) on a main-page card only peeks; 還原 returns to the saved framing.
+  const savedZoom = JSON.stringify((await data(page)).zoom);
+  await picture.hover();
+  await page.keyboard.down('Control');
+  await page.mouse.wheel(0, -100);
+  await page.keyboard.up('Control');
+  assert.notEqual(await transform(), view);
+  assert.equal(JSON.stringify((await data(page)).zoom), savedZoom);
+  await page.locator('#grid article').first().getByRole('button',{name:'回到已儲存的畫面',exact:true}).click();
+  assert.equal(await transform(), view);
   await page.getByRole('button', {name: '全屏预览'}).first().click();
   await page.keyboard.press('ArrowRight');
   assert.equal(await page.locator('#full-name').textContent(), 'SG → JB · Causeway');
   await page.keyboard.press('Escape');
-  console.log('PASS stable refresh, edit-mode zoom persistence, view-only fullscreen from 100% and navigation');
+  console.log('PASS stable refresh, edit-mode zoom persistence, view-only fullscreen from 100%, peek zoom with 還原, and navigation');
 
   await page.locator('#manage').click();
   accept(page, '出发');
@@ -269,7 +282,7 @@ try {
   console.log('PASS complete settings file export/import, clipboard copy/paste, share link merge/replace, header share options and version');
 
   await page.locator('#manage').click();
-  await page.getByRole('button', {name: '编辑 JB → SG · Causeway', exact: true}).click();
+  await page.getByRole('button', {name: '圖源設定 JB → SG · Causeway', exact: true}).click();
   const roiFrame = page.locator('#roi-stage');
   await roiFrame.waitFor({state:'visible'});
   const rect = await roiFrame.boundingBox();
@@ -290,7 +303,7 @@ try {
   await share.fill(JSON.stringify({...regionJson, regions:[[profileKey, [15,10,25,10]]]}));
   await page.locator('#ocr-paste').click();
   await page.waitForFunction(() => document.querySelector('#ocr-share-status').textContent.includes('已套用 1 個圖源'));
-  await page.getByRole('button', {name: '编辑 JB → SG · Causeway', exact:true}).click();
+  await page.getByRole('button', {name: '圖源設定 JB → SG · Causeway', exact:true}).click();
   await page.locator('#roi-fields summary').click();
   assert.equal(await page.locator('#roi-x').inputValue(),'15');
   await page.locator('#editor-close').click();
@@ -303,12 +316,18 @@ try {
   const duplicate = page.locator('#grid article').nth(1);
   // Settings is where a copy is framed and named.
   await page.locator('#manage').click();
-  await page.getByRole('button',{name:'調整畫面 JB → SG · Causeway · 副本 2',exact:true}).click();
-  await page.locator('#full').waitFor({state:'visible'});
-  await page.locator('#full .pic').hover();
+  await page.getByRole('button',{name:'調整預覽畫面 JB → SG · Causeway · 副本 2',exact:true}).click();
+  await page.locator('#adjust').waitFor({state:'visible'});
+  await page.locator('#adjust .pic').hover();
   await page.mouse.wheel(0, -100);
-  await page.locator('#exit').click();
+  await page.locator('#adjust-save').click();
   assert.equal(await page.locator('#settings').isVisible(), true);
+  assert.match(await duplicate.locator('.pic img').evaluate(el => el.style.transform), /scale\(1\.15\)/);
+  // 取消 leaves the saved framing alone.
+  await page.getByRole('button',{name:'調整預覽畫面 JB → SG · Causeway · 副本 2',exact:true}).click();
+  await page.locator('#adjust .pic').hover();
+  await page.mouse.wheel(0, -100);
+  await page.locator('#adjust-cancel').click();
   assert.match(await duplicate.locator('.pic img').evaluate(el => el.style.transform), /scale\(1\.15\)/);
   await page.getByRole('button',{name:'為這張圖命名 JB → SG · Causeway · 副本 2',exact:true}).click();
   await page.locator('#rename-image-label').fill('局部放大');
@@ -319,7 +338,7 @@ try {
   await page.locator('#manage').click();
   await page.getByRole('button', {name: '移除 局部放大 · 副本 2', exact:true}).click();
   await page.locator('#close').click();
-  console.log('PASS visual ROI, pasted OCR profile, two independent copies framed and named from Settings');
+  console.log('PASS visual ROI, pasted OCR profile, two independent copies framed (save/cancel) and named from Settings');
   if (archive) {
     await page.locator('#manage').click();
     await page.locator('#interval').selectOption('0');
@@ -334,11 +353,11 @@ try {
     console.log('PASS single-camera refresh only requests its source');
     await connectTestBackup(context);
     await page.locator('#manage').click();
-    await page.getByRole('button', {name:'编辑 JB → SG · Causeway',exact:true}).click();
+    await page.getByRole('button', {name:'圖源設定 JB → SG · Causeway',exact:true}).click();
     await page.locator('#camera-modified').check();
     await page.locator('#camera-form button').last().click();
     await page.locator('#editor').waitFor({state:'hidden'});
-    assert.equal(await page.getByRole('checkbox',{name:'JB → SG · BSI',exact:true}).isEnabled(),true);
+    assert.equal(await page.getByRole('button',{name:'加入 JB → SG · BSI',exact:true}).isEnabled(),true);
     await page.locator('#private-sync summary').click();
     await page.locator('#private-create').click();
     await page.locator('#private-show').click();
@@ -356,6 +375,7 @@ try {
     await second.locator('#private-code').fill(code);
     await second.locator('#private-restore').click();
     await second.locator('#private-status').getByText('已從私人備份載入 OCR 設定。',{exact:true}).waitFor({state:'visible'});
+    // On a fresh device Causeway is not in a list yet, so it is edited from the catalog.
     await second.getByRole('button',{name:'编辑 JB → SG · Causeway',exact:true}).click();
     assert.equal(await second.locator('#camera-modified').isChecked(),true);
     await secondDevice.close();
@@ -366,7 +386,7 @@ try {
     await page.locator('#manage').click();
     await page.locator('#group').selectOption('回');
     await page.locator('#worker-enabled').uncheck();
-    await page.getByRole('checkbox', {name: 'LTA · Woodlands 2701', exact: true}).check();
+    await page.getByRole('button', {name: '加入 LTA · Woodlands 2701', exact: true}).click();
     await page.locator('#close').click();
     await page.getByRole('button', {name: '出发', exact: true}).click();
     await page.getByRole('button', {name: '回', exact: true}).click();
@@ -407,6 +427,19 @@ try {
   await cdpMobile.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
   await mobile.waitForFunction(() => document.querySelector('#grid .pic').dataset.zoomed === 'true');
   await mobile.locator('#grid article').first().getByRole('button',{name:'儲存這次調整',exact:true}).tap();
+  // Two fingers on a main-page card peek: the photo zooms but the saved framing stays; 還原 undoes it.
+  const peekPic = mobile.locator('#grid .pic').nth(1);
+  const peekSaved = JSON.stringify((await data(mobile)).zoom);
+  const peekBox = await peekPic.boundingBox();
+  const peekMiddle = {x: peekBox.x + peekBox.width / 2, y: peekBox.y + peekBox.height / 2};
+  const pinch = spread => [{id: 1, x: peekMiddle.x - spread, y: peekMiddle.y}, {id: 2, x: peekMiddle.x + spread, y: peekMiddle.y}];
+  await cdpMobile.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: pinch(8)});
+  await cdpMobile.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: pinch(25)});
+  await cdpMobile.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+  await mobile.waitForFunction(() => document.querySelectorAll('#grid .pic')[1].dataset.zoomed === 'true');
+  assert.equal(JSON.stringify((await data(mobile)).zoom), peekSaved);
+  await mobile.locator('#grid article').nth(1).getByRole('button',{name:'回到已儲存的畫面',exact:true}).tap();
+  await mobile.waitForFunction(() => document.querySelectorAll('#grid .pic')[1].dataset.zoomed === 'false');
   await mobile.getByRole('button', {name:'全部',exact:true}).tap();
   await mobile.locator('#cols').selectOption('1');
   const scrollPic = mobile.locator('#grid .pic').nth(1);
@@ -455,17 +488,17 @@ try {
   await mobile.locator('#pull-refresh').waitFor({state:'hidden'});
   await phone.close();
   console.log('PASS pull-to-refresh gesture from the top');
-  console.log('PASS mobile 1/2/3 columns, edit-mode pinch and drag, and native single-finger scrolling outside edit mode');
+  console.log('PASS mobile 1/2/3 columns, edit-mode pinch and drag, two-finger peek with 還原, and native single-finger scrolling outside edit mode');
 
   if (process.env.TEST_PWA_UPDATE) {
     const path = new URL('../site/sw.js', import.meta.url);
     const original = await readFile(path, 'utf8');
     try {
-      await writeFile(path, original.replace("const VERSION = '0.6.11';", "const VERSION = '0.6.12-test';"));
+      await writeFile(path, original.replace("const VERSION = '0.6.12';", "const VERSION = '0.6.13-test';"));
       await page.evaluate(async () => (await navigator.serviceWorker.ready).update());
       await page.waitForFunction(async () => {
         const keys = await caches.keys();
-        return keys.some(key => key.includes('checkpoint-shell-0.6.12-test')) && !keys.some(key => key.includes('checkpoint-shell-0.6.11'));
+        return keys.some(key => key.includes('checkpoint-shell-0.6.13-test')) && !keys.some(key => key.includes('checkpoint-shell-0.6.12'));
       });
       assert.ok((await data(page)).groups['出发']);
       console.log('PASS service worker updates and clears older shell without erasing lists');

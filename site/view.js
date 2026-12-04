@@ -34,7 +34,7 @@ export function frameIssue(frame) {
   return {label:error,detail:'辨識程式暫時無法執行，畫面仍可查看。'};
 }
 
-export function makePicture(camera, tab, slot, settings, persist, sync, swipe, openOcr, {free = false, temporary = false} = {}) {
+export function makePicture(camera, tab, slot, settings, persist, sync, swipe, openOcr, {free = false, temporary = false, peekable = false, initial = null} = {}) {
   const wrap = node('div', 'pic');
   const img = new Image();
   img.alt = camera.name;
@@ -50,9 +50,13 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
   wrap.append(img, age, error, notice);
   const key = zoomKey(tab, slot);
   const unzoomed = () => ({z: 1, x: 0, y: 0, last: {z: 2, x: 0, y: 0}});
-  // A temporary view (fullscreen browsing) starts at 100% and never touches the saved framing.
-  let local = unzoomed();
-  const read = () => temporary ? local : settings.zoom[key] || unzoomed();
+  // A temporary view never touches the saved framing. Fullscreen browsing starts at 100%;
+  // the adjust dialog starts from the saved framing (`initial`) and saves it explicitly.
+  let local = initial ? structuredClone(initial) : unzoomed();
+  // On main-page cards a two-finger pinch "peeks": it zooms only on screen, starting from the saved
+  // framing, until 還原 or edit mode. The saved framing changes only through edit mode.
+  let peek = null;
+  const read = () => temporary ? local : peek || settings.zoom[key] || unzoomed();
   let entry;
   let lastTap;
   let firstPoint;
@@ -67,8 +71,12 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
   const editButton = button('✎', () => (editing ? finishEdit() : startEdit()), '調整縮放和位置');
   const cancelButton = button('取消', () => cancelEdit(), '放棄這次調整');
   cancelButton.hidden = true;
-  const resetButton = button('1×', () => set({z: 1}, true), '重置缩放');
-  resetButton.classList.add('icon');
+  const resetButton = button('1×', () => {
+    if (peek && !editing) {
+      peek = null;
+      paint();
+    } else set({z: 1}, true);
+  }, '重置缩放');
   const pointers = new Map();
 
   function paint() {
@@ -76,7 +84,12 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
     img.style.transform = 'translate(' + x * 100 + '%,' + y * 100 + '%) scale(' + z + ')';
     wrap.dataset.zoomed = String(z > 1);
     wrap.dataset.editing = String(editing);
-    resetButton.hidden = z === 1;
+    const peeking = Boolean(peek) && !editing;
+    resetButton.hidden = !peeking && z === 1;
+    resetButton.textContent = peeking ? '還原' : '1×';
+    resetButton.classList.toggle('icon', !peeking);
+    resetButton.title = peeking ? '回到已儲存的畫面' : '重置缩放';
+    resetButton.setAttribute('aria-label', resetButton.title);
     cancelButton.hidden = !editing;
     editButton.textContent = editing ? '儲存' : '✎';
     editButton.classList.toggle('icon', !editing);
@@ -86,6 +99,7 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
   }
 
   function startEdit() {
+    peek = null;
     snapshot = settings.zoom[key] ? structuredClone(settings.zoom[key]) : null;
     editing = true;
     paint();
@@ -112,6 +126,11 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
     const last = !preserve && value.z > 1 ? value : read().last;
     if (temporary) {
       local = {...value, last};
+      paint();
+      return;
+    }
+    if (peekable && !editing) {
+      peek = {...value, last};
       paint();
       return;
     }
@@ -192,8 +211,9 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
       distance: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)};
   }
 
+  const pinchable = () => interactive() || peekable;
   wrap.addEventListener('touchstart', event => {
-    if (!interactive() || event.target.closest('button')) return;
+    if (!pinchable() || event.target.closest('button')) return;
     const next = touchMetric(event.touches);
     if (!touchStart) {
       touchStart = next;
@@ -204,13 +224,13 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
   }, {passive: true});
 
   wrap.addEventListener('touchmove', event => {
-    if (!interactive()) return;
+    if (!pinchable()) return;
     const next = touchMetric(event.touches);
     if (!touchStart || !previousTouch || !next) return;
     if (next.distance && previousTouch.distance) {
       if (event.cancelable) event.preventDefault();
       zoomAt(read().z * next.distance / previousTouch.distance, previousTouch, next);
-    } else if (!multiTouch && read().z > 1) {
+    } else if (interactive() && !multiTouch && read().z > 1) {
       // In edit mode one finger moves the photo in every direction instead of scrolling the page.
       if (event.cancelable) event.preventDefault();
       zoomAt(read().z, previousTouch, next);
@@ -231,7 +251,7 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
     const dy = finish.y - start.y;
     if (swipe && read().z === 1 && Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.4) {
       swipe(dx < 0 ? 1 : -1);
-    } else if (Math.hypot(dx, dy) < 12) {
+    } else if (interactive() && Math.hypot(dx, dy) < 12) {
       const now = performance.now();
       if (lastTap && now - lastTap.time < 300 && Math.hypot(finish.x - lastTap.x, finish.y - lastTap.y) < 30) {
         toggle();
@@ -242,7 +262,8 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
 
   wrap.addEventListener('touchcancel', () => { touchStart = previousTouch = lastTap = null; }, {passive: true});
   wrap.addEventListener('wheel', event => {
-    if (!interactive()) return;
+    // Trackpad pinches arrive as ctrl+wheel; a plain wheel over a main-page card scrolls the page.
+    if (!interactive() && !(peekable && event.ctrlKey)) return;
     event.preventDefault();
     zoomAt(read().z * (event.deltaY < 0 ? 1.15 : 1 / 1.15), {x: event.clientX, y: event.clientY});
   }, {passive: false});
@@ -277,6 +298,9 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
     age.tabIndex = interactive ? 0 : -1;
     age.dataset.level = '';
     age.dataset.issue = String(Boolean(issue));
+    // Keep the badge off the photo's own clock: a failed read goes bottom-left, and a clock found
+    // top-right pushes the badge to the bottom-right.
+    age.dataset.corner = issue ? 'bl' : entry?.stampCorner === 'tr' ? 'br' : 'tr';
     if (mode) {
       const stamp = entry?.lastModified;
       if (stamp != null) {
@@ -317,6 +341,6 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
 
   paint();
   return {wrap, key, update, tick, paint, flash, editButton, cancelButton, resetButton, reset: () => set({z: 1}, true),
-    editing: () => editing};
+    editing: () => editing, framing: () => structuredClone(read())};
 }
 

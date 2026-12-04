@@ -135,6 +135,7 @@ export function frameStore(providers, getSettings, onChange) {
       return;
     }
     entry.stamp = result.stamp ?? null;
+    entry.stampCorner = result.corner || '';
     entry.ocrError = result.error || '';
     if (result.error === 'OCR 引擎错误') {
       entry.ocrRetry = Date.now() + 300000;

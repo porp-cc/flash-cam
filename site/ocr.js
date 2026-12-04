@@ -173,7 +173,12 @@ export function readStamp(key, blob, customRoi, stillRelevant) {
       // A misread digit can still form a valid date (04/12 read as 01/02). Keep looking for a reading
       // near the device clock; fall back to the first valid one only if nothing closer turns up.
       let fallback = null;
-      for (const region of customRoi ? [customRoi] : DEFAULT_REGIONS) {
+      const regions = customRoi ? [customRoi] : DEFAULT_REGIONS;
+      for (const [index, region] of regions.entries()) {
+        // Which corner holds the clock, so the status badge can stay clear of it.
+        const corner = customRoi
+          ? (region[1] + region[3] / 2 > 50 ? 'b' : 't') + (region[0] + region[2] / 2 > 50 ? 'r' : 'l')
+          : ['tl', 'tr', 'bl', 'br'][index];
         const area = crop(bitmap, region);
         for (const attempt of ATTEMPTS) {
           if (!stillRelevant()) return null;
@@ -182,11 +187,11 @@ export function readStamp(key, blob, customRoi, stillRelevant) {
           const {data} = await worker.recognize(render(area, ink));
           const stamp = parseStamp(data.text);
           if (stamp === null) continue;
-          if (Math.abs(Date.now() - stamp) < 6 * 3600000) return {stamp};
-          fallback ??= stamp;
+          if (Math.abs(Date.now() - stamp) < 6 * 3600000) return {stamp, corner};
+          fallback ??= {stamp, corner};
         }
       }
-      return fallback !== null ? {stamp: fallback} : {error: '时间戳解析失败'};
+      return fallback ?? {error: '时间戳解析失败'};
     } catch {
       const previous = engine;
       engine = null;

@@ -50,6 +50,7 @@ addEventListener('pagehide', save);
 
 function sync(id, key) {
   cards.get(key)?.view.paint();
+  orderViews.get(key)?.view.paint();
   if (fullView?.key === key) fullView.paint();
 }
 
@@ -72,6 +73,8 @@ function notify(id) {
     $('ocr-diagnostic').textContent = frameIssue(entry)?.detail || '';
     if (entry.src && !$('roi-image').hasAttribute('src')) showRoiImage(entry.src);
   }
+  for (const {id: viewId, view} of orderViews.values()) if (viewId === id) view.update(entry);
+  if (adjusting?.id === id) adjusting.view.update(entry);
   const thumb = thumbnails.get(id);
   const diagnostic = thumb?.closest('.source')?.querySelector('.catalog-status');
   if (diagnostic) {
@@ -141,7 +144,7 @@ function render() {
         const info = node('div', 'info');
         const name = node('b', 'card-name', camera.name);
         name.title = camera.name;
-        const view = makePicture(camera, scope, slot, s, deferSave, sync, null, () => editCamera(cameras.get(id)));
+        const view = makePicture(camera, scope, slot, s, deferSave, sync, null, () => editCamera(cameras.get(id)), {peekable: true});
         const badge = sourceTag(camera);
         info.append(name);
         if (badge) info.append(badge);
@@ -206,19 +209,18 @@ function refreshButton(id, view) {
   return control;
 }
 
-// Fullscreen from a card is for looking: it opens at 100% and leaves the saved framing alone.
-// Opened with `adjust` (Settings ⤢) it edits and saves that card's framing.
-function openFull(scope, entry, {adjust = false} = {}) {
+// Fullscreen is for looking: it opens at 100% and leaves the saved framing alone.
+function openFull(scope, entry) {
   const id = entryCamera(entry);
   const slot = entrySlot(entry);
   const source = cameras.get(id);
   if (!source) return;
   const camera = {...source,name:s.labels[zoomKey(scope,slot)] || source.name};
-  fullLocation = {scope, id, slot, adjust};
+  fullLocation = {scope, id, slot};
   const images = listEntries(scope, s, cameras);
-  $('full-name').textContent = camera.name + (adjust ? ' · 調整中（自動儲存）' : '');
+  $('full-name').textContent = camera.name;
   $('prev').disabled = $('next').disabled = images.length < 2;
-  fullView = makePicture(camera, scope, slot, s, deferSave, sync, stepFull, () => editCamera(cameras.get(id)), {free: true, temporary: !adjust});
+  fullView = makePicture(camera, scope, slot, s, deferSave, sync, stepFull, () => editCamera(cameras.get(id)), {free: true, temporary: true});
   fullView.wrap.prepend(refreshButton(id, fullView));
   $('full-pic').replaceChildren(fullView.wrap);
   $('full-actions').replaceChildren(fullView.resetButton);
@@ -229,11 +231,11 @@ function openFull(scope, entry, {adjust = false} = {}) {
 
 function stepFull(direction) {
   if (!fullLocation) return;
-  const {scope, slot, adjust} = fullLocation;
+  const {scope, slot} = fullLocation;
   const images = listEntries(scope, s, cameras);
   if (images.length < 2) return;
   const index = images.findIndex(entry => entrySlot(entry) === slot);
-  openFull(scope, images[(index + direction + images.length) % images.length], {adjust});
+  openFull(scope, images[(index + direction + images.length) % images.length]);
 }
 $('prev').onclick = () => stepFull(-1);
 $('next').onclick = () => stepFull(1);
@@ -246,22 +248,63 @@ $('full').onkeydown = event => {
   }
 };
 
+const orderViews = new Map();
+let adjusting = null;
+
+// Adjust a list entry's preview framing in a frame shaped like the main-page card.
+// Nothing is saved until 儲存; closing or 取消 leaves the saved framing as it was.
+function openAdjust(group, entry, label) {
+  const id = entryCamera(entry);
+  const slot = entrySlot(entry);
+  const source = cameras.get(id);
+  if (!source) return;
+  const key = zoomKey(group, slot);
+  const view = makePicture({...source, name: label}, group, slot, s, deferSave, sync, null, null,
+    {free: true, temporary: true, initial: s.zoom[key] || null});
+  adjusting = {id, key, view};
+  $('adjust-title').textContent = '調整預覽畫面 · ' + label;
+  $('adjust-pic').replaceChildren(view.wrap);
+  if (frames) {
+    view.update(frames.get(source));
+    void frames.request(source, {preview: true, eligible: () => $('adjust').open});
+  }
+  $('adjust').showModal();
+  view.wrap.focus();
+}
+$('adjust-reset').onclick = () => adjusting?.view.reset();
+$('adjust-cancel').onclick = () => $('adjust').close();
+$('adjust-save').onclick = () => {
+  if (!adjusting) return;
+  const {key, id, view} = adjusting;
+  const framing = view.framing();
+  if (framing.z > 1) s.zoom[key] = framing;
+  else delete s.zoom[key];
+  save();
+  sync(id, key);
+  for (const item of orderViews.values()) item.view.paint();
+  $('adjust').close();
+  toast('預覽畫面已儲存。');
+};
+$('adjust').onclose = () => { adjusting = null; $('adjust-pic').replaceChildren(); };
+
 function orderGroup() {
   const group = $('group').value;
   const ids = s.groups[group] || [];
+  orderViews.clear();
   $('order').replaceChildren(...ids.map((entry, index) => {
     const id = entryCamera(entry);
     const slot = entrySlot(entry);
-    const item = node('li');
+    const item = node('li', 'order-item');
     const row = node('div', 'row order-controls');
-    const name = s.labels[zoomKey(group,slot)] || cameras.get(id)?.name || id;
+    const source = cameras.get(id);
+    const name = s.labels[zoomKey(group,slot)] || source?.name || id;
     const number = ids.slice(0, index + 1).filter(item => entryCamera(item) === id).length;
     const label = number > 1 ? name + ' · 副本 ' + number : name;
     const up = button('↑', () => move(index, index - 1), name + ' 上移');
     const down = button('↓', () => move(index, index + 1), name + ' 下移');
     up.disabled = index === 0;
     down.disabled = index === ids.length - 1;
-    const adjust = button('⤢', () => openFull(group, entry, {adjust: true}), '調整畫面 ' + label);
+    const adjust = button('⤢', () => openAdjust(group, entry, label), '調整預覽畫面 ' + label);
     const copy = button('⧉', () => {
       ids.splice(index + 1, 0, {id, slot: 'copy:' + crypto.randomUUID()});
       updateOrder();
@@ -270,13 +313,30 @@ function orderGroup() {
     const remove = button('✕', () => {
       removeListEntry(s, group, entry);
       updateOrder();
-      const check = thumbnails.get(id)?.closest('.source')?.querySelector('input');
-      if (check) check.checked = ids.some(item => entryCamera(item) === id);
+      drawCatalog();
     }, '移除 ' + label);
     const rename = button('✎', () => renameImage(group,entry), '為這張圖命名 ' + label);
-    for (const control of [up, down, adjust, copy, rename, remove]) control.classList.add('icon');
-    row.append(node('span', '', label), up, down, adjust, copy, rename, remove);
-    item.append(row);
+    // Source settings (URL, OCR region) for sources already in the list, which left the catalog below.
+    const settingsButton = button('⚙', () => source && editCamera(source), '圖源設定 ' + label);
+    settingsButton.disabled = !source;
+    for (const control of [up, down, adjust, copy, rename, settingsButton, remove]) control.classList.add('icon');
+    // The preview shows the saved framing, exactly as the card on the main page.
+    const key = zoomKey(group, slot);
+    const preview = source ? makePicture({...source, name}, group, slot, s, deferSave, sync, null, null) : null;
+    if (preview) {
+      preview.wrap.classList.add('order-thumb');
+      preview.wrap.onclick = () => openAdjust(group, entry, label);
+      orderViews.set(key, {id, view: preview});
+      if (frames) {
+        preview.update(frames.get(source));
+        void frames.request(source, {preview: true, eligible: () => $('settings').open && !document.hidden});
+      }
+    }
+    const names = node('div', 'order-names');
+    names.append(node('span', '', label));
+    if (s.labels[key] && source && s.labels[key] !== source.name) names.append(node('small', 'original-name', '原名：' + source.name));
+    row.append(up, down, adjust, copy, rename, settingsButton, remove);
+    item.append(...(preview ? [preview.wrap] : []), names, row);
     item.draggable = true;
     item.ondragstart = event => {
       dragging = slot;
@@ -334,28 +394,26 @@ function drawCatalog() {
   }, {root: $('settings'), rootMargin: '120px'});
   thumbObserver = observer;
   $('catalog').replaceChildren(...Array.from(cameras.values(), camera => {
-    if (camera.unavailable && !ids?.some(entry => entryCamera(entry) === camera.id)) return null;
+    // Added sources move up into the list above; here are only the ones not in it yet.
+    if (camera.unavailable || ids?.some(entry => entryCamera(entry) === camera.id)) return null;
     const item = node('div', 'source');
     const img = new Image();
     img.className = 'thumb';
     img.dataset.camera = camera.id;
     img.alt = camera.unavailable ? '图源已停更' : camera.name;
-    const label = node('label');
-    const check = document.createElement('input');
-    check.type = 'checkbox';
-    check.checked = ids?.some(entry => entryCamera(entry) === camera.id) || false;
-    check.disabled = !ids || (camera.unavailable && !check.checked);
-    check.onchange = () => {
-      const matches = ids.filter(entry => entryCamera(entry) === camera.id);
-      if (check.checked && matches.length === 0) ids.push(camera.id);
-      if (!check.checked) for (const entry of matches) removeListEntry(s, group, entry);
+    const label = node('label', '', camera.name);
+    const tools = node('div', 'row');
+    const add = button('＋', () => {
+      ids.push(camera.id);
       save();
       orderGroup();
+      drawCatalog();
       render();
       refresh();
-    };
-    label.append(check, camera.name);
-    const tools = node('div', 'row');
+    }, '加入 ' + camera.name);
+    add.classList.add('icon', 'add-source');
+    add.disabled = !ids;
+    tools.append(add);
     const badge = sourceTag(camera);
     if (badge) tools.append(badge);
     const edit = button('✎', () => editCamera(camera), '编辑 ' + camera.name);
@@ -370,6 +428,8 @@ function drawCatalog() {
     observer.observe(img);
     return item;
   }).filter(Boolean));
+  $('catalog-title').textContent = group ? '可加入「' + group + '」的圖源' : '圖源';
+  $('catalog-empty').hidden = $('catalog').children.length > 0;
   if (frames) for (const id of thumbnails.keys()) notify(id);
 }
 

@@ -40,7 +40,9 @@ article{background:var(--surface);border:1px solid var(--line);border-radius:8px
 .age[data-level=fresh]{background:#156842}
 .age[data-level=late]{background:#915000}
 .age[data-level=old]{background:#a82117}
-.image-error{top:auto;bottom:6px;left:6px;right:auto;max-width:calc(100% - 12px);background:#5a2a2ad9}
+.image-error{top:auto;bottom:6px;right:6px;left:auto;max-width:calc(100% - 12px);background:#5a2a2ad9}
+.age[data-corner=br]{top:auto;bottom:6px}
+.age[data-corner=bl]{top:auto;bottom:6px;right:auto;left:6px}
 .empty{grid-column:1/-1;margin:12px 2px;color:var(--muted)}
 dialog{border:1px solid var(--line);border-radius:10px;width:min(96vw,780px);max-height:96dvh;overflow:auto;background:var(--surface);color:var(--text);padding:0 12px 12px}
 dialog::backdrop{background:#000a}
@@ -96,7 +98,7 @@ a{color:var(--link)}
 
 html{overscroll-behavior-y:none}
 #pull-refresh{position:fixed;z-index:3;left:50%;top:0;transform:translate(-50%,var(--pull-offset,56px));pointer-events:none;padding:6px 11px;border-radius:18px;background:var(--active);color:var(--on-active);box-shadow:0 2px 9px #0004;white-space:nowrap;font-size:13px}
-.pic .refresh-camera{position:absolute;left:6px;top:6px;z-index:2;width:var(--chip);height:var(--chip);min-width:0;min-height:0;padding:0;border:0;border-radius:6px;background:#1b232bd9;color:#fff;font-size:15px}
+.pic .refresh-camera{position:absolute;left:6px;top:6px;z-index:2;width:30px;height:30px;min-width:0;min-height:0;padding:0;border:1.5px solid #ffffffd9;border-radius:50%;background:#1769c4;color:#fff;font-size:16px;font-weight:700;box-shadow:0 1px 4px #0008}
 .pic .refresh-camera:disabled{opacity:.5}
 .age[data-issue=true]{opacity:.45}
 .age[data-issue=true]:hover,.age[data-issue=true]:focus-visible{opacity:1}
@@ -157,3 +159,23 @@ html{overscroll-behavior-y:none}
 .choice-list b{font-size:15px}
 .choice-list small{color:var(--muted);font-size:12.5px}
 #share-in-status,#share-status{color:var(--muted);font-size:13px;margin:8px 0 0}
+/* While any dialog is open, the page behind it stays put. */
+html:has(dialog[open]),body:has(dialog[open]){overflow:hidden}
+dialog{overscroll-behavior:contain}
+/* Settings list: preview of the saved framing beside the name and controls. */
+#order{padding-left:0;list-style:none}
+#order .order-item{display:grid;grid-template-columns:min(40%,150px) 1fr;gap:6px 10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+#order .order-item .order-controls{grid-column:1/-1;margin:0}
+#order .order-item:last-child{border-bottom:0}
+.order-thumb{border-radius:6px;cursor:pointer}
+.order-thumb .age,.order-thumb .image-error,.order-thumb .image-notice{display:none}
+.order-names{flex:1 1 100%;min-width:0;display:flex;flex-direction:column;gap:1px;overflow-wrap:anywhere}
+.original-name{color:var(--muted);font-size:12px}
+.add-source{background:var(--active);color:var(--on-active);border-color:var(--active)}
+/* Adjust dialog: the frame has the main card's shape, so what is inside is what the card shows. */
+#adjust{width:min(96vw,720px)}
+.adjust-frame .pic{border-radius:6px;outline:3px solid #1769c4;outline-offset:2px;margin:6px 3px 12px}
+.adjust-frame .pic .image-notice{display:none}
+.adjust-actions{margin-top:4px;flex-wrap:nowrap}
+.adjust-actions .grow{min-width:0}
+button.primary{background:var(--active);color:var(--on-active);border-color:var(--active)}
