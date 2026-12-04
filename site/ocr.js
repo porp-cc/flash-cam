@@ -170,9 +170,10 @@ export function readStamp(key, blob, customRoi, stillRelevant) {
       bitmap = await createImageBitmap(blob);
       if (offline(bitmap)) return {error: '攝影機離線'};
       const worker = await getEngine();
-      // A misread digit can still form a valid date (04/12 read as 01/02). Keep looking for a reading
-      // near the device clock; fall back to the first valid one only if nothing closer turns up.
-      let fallback = null;
+      // A misread digit can still form a valid date (04/12 read as 01/12). A reading near the device
+      // clock is accepted at once; a distant one only when a second attempt reads the same minute,
+      // so a camera that really stopped still shows its old time, but a one-off misread does not.
+      const distant = new Map();
       const regions = customRoi ? [customRoi] : DEFAULT_REGIONS;
       for (const [index, region] of regions.entries()) {
         // Which corner holds the clock, so the status badge can stay clear of it.
@@ -188,10 +189,14 @@ export function readStamp(key, blob, customRoi, stillRelevant) {
           const stamp = parseStamp(data.text);
           if (stamp === null) continue;
           if (Math.abs(Date.now() - stamp) < 6 * 3600000) return {stamp, corner};
-          fallback ??= {stamp, corner};
+          const minute = Math.round(stamp / 60000);
+          const seen = distant.get(minute) || {count: 0, result: {stamp, corner}};
+          seen.count++;
+          distant.set(minute, seen);
+          if (seen.count >= 2) return seen.result;
         }
       }
-      return fallback ?? {error: '时间戳解析失败'};
+      return {error: '时间戳解析失败'};
     } catch {
       const previous = engine;
       engine = null;
