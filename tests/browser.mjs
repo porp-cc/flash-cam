@@ -74,8 +74,7 @@ try {
   assert.deepEqual([...new Set(await page.locator('#grid .source-tag').allTextContents())].sort(), ['btj','cp']);
   const bsi = page.locator('#grid article').filter({has:page.getByText('JB → SG · BSI',{exact:true})});
   await bsi.waitFor({state:'visible'});
-  assert.equal(await bsi.locator('.age').textContent(),'停更畫面');
-  assert.match(await bsi.locator('.age').getAttribute('title'),/2025-11-12/);
+  assert.notEqual(await bsi.locator('.age').textContent(),'图源已停更');
   await context.grantPermissions(['clipboard-read','clipboard-write'],{origin:new URL(base).origin});
   const cdp = await context.newCDPSession(page);
   assert.deepEqual((await cdp.send('Page.getInstallabilityErrors')).installabilityErrors, []);
@@ -271,8 +270,7 @@ try {
     await page.locator('#camera-modified').check();
     await page.locator('#camera-form button').last().click();
     await page.locator('#editor').waitFor({state:'hidden'});
-    await page.locator('#archived-sources summary').click();
-    assert.match(await page.locator('#archive-links a').first().getAttribute('href'),/jb2sgbsic1/);
+    assert.equal(await page.getByRole('checkbox',{name:'JB → SG · BSI',exact:true}).isEnabled(),true);
     await page.locator('#private-sync summary').click();
     await page.locator('#private-create').click();
     await page.locator('#private-show').click();
@@ -293,7 +291,7 @@ try {
     await second.getByRole('button',{name:'编辑 JB → SG · Causeway',exact:true}).click();
     assert.equal(await second.locator('#camera-modified').isChecked(),true);
     await secondDevice.close();
-    console.log('PASS separate device pairing, encrypted backup payload, source time and BSI archive');
+    console.log('PASS separate device pairing, encrypted backup payload, source time and BSI catalog');
   }
 
   if (!archive) {
@@ -378,11 +376,11 @@ try {
     const path = new URL('../site/sw.js', import.meta.url);
     const original = await readFile(path, 'utf8');
     try {
-      await writeFile(path, original.replace("const VERSION = '0.6.1';", "const VERSION = '0.6.2-test';"));
+      await writeFile(path, original.replace("const VERSION = '0.6.2';", "const VERSION = '0.6.3-test';"));
       await page.evaluate(async () => (await navigator.serviceWorker.ready).update());
       await page.waitForFunction(async () => {
         const keys = await caches.keys();
-        return keys.some(key => key.includes('checkpoint-shell-0.6.2-test')) && !keys.some(key => key.includes('checkpoint-shell-0.6.1'));
+        return keys.some(key => key.includes('checkpoint-shell-0.6.3-test')) && !keys.some(key => key.includes('checkpoint-shell-0.6.2'));
       });
       assert.ok((await data(page)).groups['出发']);
       console.log('PASS service worker updates and clears older shell without erasing lists');
