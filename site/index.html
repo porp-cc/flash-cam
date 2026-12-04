@@ -42,7 +42,7 @@ if (location.protocol === "file:") {
     <div class="row"><label>主题 <select id="theme" aria-label="主题"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label><label>刷新 <select id="interval" aria-label="刷新间隔"><option value="0">手动</option><option value="30">30 秒</option><option value="60">60 秒</option><option value="120">120 秒</option></select></label></div>
     <form id="worker-form" class="row"><label class="grow">自訂圖片服務網址 <input id="worker" type="url" placeholder="留空使用網站預設"></label><button>保存地址</button></form>
     <label class="row"><input type="checkbox" id="worker-enabled"> 使用圖片讀取服務</label>
-    <div class="row"><button id="export">导出设置</button><button id="import">导入设置</button><input type="file" id="file" accept=".json,application/json" hidden></div>
+    <div class="row"><button id="export" type="button">匯出設定</button><button id="import" type="button">匯入設定</button></div>
     <details id="ocr-sharing">
       <summary>分享 OCR 設定</summary>
       <label for="ocr-json">複製這段 JSON 到另一台裝置，或在這裡貼上要套用的 OCR 設定。</label>
@@ -71,6 +71,26 @@ if (location.protocol === "file:") {
     <p id="notice" role="status"></p>
     <a href="https://data.gov.sg/datasets/d_6cdb6b405b25aaaacbaf7689bcc6fae0/view" target="_blank" rel="noopener noreferrer">LTA Traffic Images · data.gov.sg</a>
   </section>
+</dialog>
+<dialog id="settings-transfer" aria-labelledby="settings-transfer-title">
+  <div class="dialog-bar">
+    <h2 id="settings-transfer-title">移轉設定</h2>
+    <button id="transfer-close" type="button">關閉</button>
+  </div>
+  <div id="transfer-export-actions" class="row" hidden>
+    <button id="export-copy" type="button">複製到剪貼簿</button>
+    <button id="export-file" type="button">下載 JSON 檔案</button>
+  </div>
+  <div id="transfer-import-actions" class="row" hidden>
+    <button id="import-paste" type="button">從剪貼簿貼上</button>
+    <button id="import-file" type="button">選擇 JSON 檔案</button>
+    <input id="file" type="file" accept=".json,application/json" hidden>
+  </div>
+  <label id="transfer-json-label" class="grow" hidden>設定 JSON
+    <textarea id="transfer-json" rows="7" spellcheck="false" autocomplete="off"></textarea>
+  </label>
+  <button id="import-apply" type="button" hidden>套用貼上的設定</button>
+  <p id="transfer-status" role="status"></p>
 </dialog>
 <dialog id="editor" aria-labelledby="editor-title">
   <div class="dialog-bar"><h2 id="editor-title">编辑图源</h2><button id="editor-close">取消</button></div>

@@ -48,11 +48,16 @@
       "id": "jb2sgbsic1",
       "name": "JB → SG · BSI",
       "url": "https://d11n1mem5q9w3d.cloudfront.net/jb2sgbsic1.jpg",
-      "minimumSeconds": 60,
+      "minimumSeconds": 3600,
       "proxy": false,
-      "unavailable": true,
       "source": "btj",
-      "archivedAt": "2025-11-12 12:02:53 UTC+8"
+      "archivedAt": "2025-11-12 12:02:53 UTC+8",
+      "roi": [
+        0,
+        0,
+        36,
+        10
+      ]
     },
     {
       "id": "jb2sgedl",
