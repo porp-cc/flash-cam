@@ -544,7 +544,8 @@ $('editor').onclose = () => {
   roiStage.hidden = true;
 };
 
-function editCamera(camera) {
+function editCamera(source) {
+  const camera = source ? cameras.get(source.id) || source : null;
   editing = camera;
   $('camera-name').value = camera?.name || '';
   $('camera-url').value = camera?.url || '';
