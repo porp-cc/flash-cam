@@ -34,7 +34,7 @@ export function frameIssue(frame) {
   return {label:error,detail:'辨識程式暫時無法執行，畫面仍可查看。'};
 }
 
-export function makePicture(camera, tab, slot, settings, persist, sync, swipe, openOcr, {free = false} = {}) {
+export function makePicture(camera, tab, slot, settings, persist, sync, swipe, openOcr, {free = false, temporary = false} = {}) {
   const wrap = node('div', 'pic');
   const img = new Image();
   img.alt = camera.name;
@@ -49,16 +49,24 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
   notice.hidden = true;
   wrap.append(img, age, error, notice);
   const key = zoomKey(tab, slot);
-  const read = () => settings.zoom[key] || {z: 1, x: 0, y: 0, last: {z: 2, x: 0, y: 0}};
+  const unzoomed = () => ({z: 1, x: 0, y: 0, last: {z: 2, x: 0, y: 0}});
+  // A temporary view (fullscreen browsing) starts at 100% and never touches the saved framing.
+  let local = unzoomed();
+  const read = () => temporary ? local : settings.zoom[key] || unzoomed();
   let entry;
   let lastTap;
   let firstPoint;
   let multiple;
   let painted;
   let noticeTimer;
-  // Cards on the main page only show the photo, so a finger on them scrolls the page.
-  // Fullscreen (`free`) is where zoom and position are adjusted.
-  const interactive = () => free;
+  // Outside edit mode the photo ignores gestures, so a finger on it scrolls the page.
+  // Fullscreen is a modal with nothing to scroll, so it is always directly adjustable.
+  let editing = false;
+  let snapshot;
+  const interactive = () => free || editing;
+  const editButton = button('✎', () => (editing ? finishEdit() : startEdit()), '調整縮放和位置');
+  const cancelButton = button('取消', () => cancelEdit(), '放棄這次調整');
+  cancelButton.hidden = true;
   const resetButton = button('1×', () => set({z: 1}, true), '重置缩放');
   resetButton.classList.add('icon');
   const pointers = new Map();
@@ -67,12 +75,46 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
     const {z, x, y} = read();
     img.style.transform = 'translate(' + x * 100 + '%,' + y * 100 + '%) scale(' + z + ')';
     wrap.dataset.zoomed = String(z > 1);
+    wrap.dataset.editing = String(editing);
     resetButton.hidden = z === 1;
+    cancelButton.hidden = !editing;
+    editButton.textContent = editing ? '儲存' : '✎';
+    editButton.classList.toggle('icon', !editing);
+    editButton.title = editing ? '儲存這次調整' : '調整縮放和位置';
+    editButton.setAttribute('aria-label', editButton.title);
+    editButton.setAttribute('aria-pressed', String(editing));
+  }
+
+  function startEdit() {
+    snapshot = settings.zoom[key] ? structuredClone(settings.zoom[key]) : null;
+    editing = true;
+    paint();
+    flash('拖曳移動，雙指或滾輪縮放');
+  }
+
+  function finishEdit() {
+    editing = false;
+    snapshot = undefined;
+    pointers.clear();
+    paint();
+    persist();
+  }
+
+  function cancelEdit() {
+    if (snapshot) settings.zoom[key] = snapshot;
+    else delete settings.zoom[key];
+    finishEdit();
+    sync(camera.id, key);
   }
 
   function set(next, preserve = false) {
     const value = position(next);
     const last = !preserve && value.z > 1 ? value : read().last;
+    if (temporary) {
+      local = {...value, last};
+      paint();
+      return;
+    }
     settings.zoom[key] = {...value, last};
     paint();
     persist();
@@ -169,7 +211,7 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
       if (event.cancelable) event.preventDefault();
       zoomAt(read().z * next.distance / previousTouch.distance, previousTouch, next);
     } else if (!multiTouch && read().z > 1) {
-      // In fullscreen one finger moves a zoomed photo in every direction.
+      // In edit mode one finger moves the photo in every direction instead of scrolling the page.
       if (event.cancelable) event.preventDefault();
       zoomAt(read().z, previousTouch, next);
     }
@@ -208,9 +250,15 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
     if (!interactive() || event.sourceCapabilities?.firesTouchEvents) return;
     toggle();
   };
-  wrap.tabIndex = free ? 0 : -1;
-  wrap.setAttribute('aria-label', camera.name + (free ? '，可缩放的画面' : ''));
+  wrap.tabIndex = 0;
+  wrap.setAttribute('aria-label', camera.name + '，可缩放的画面');
   wrap.onkeydown = event => {
+    if (editing && (event.key === 'Enter' || event.key === 'Escape')) {
+      event.preventDefault();
+      if (event.key === 'Enter') finishEdit();
+      else cancelEdit();
+      return;
+    }
     if (!interactive() || !['+', '=', '-', '0', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
     event.preventDefault();
     const bounds = wrap.getBoundingClientRect();
@@ -268,6 +316,7 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
   }
 
   paint();
-  return {wrap, key, update, tick, paint, flash, resetButton, reset: () => set({z: 1}, true)};
+  return {wrap, key, update, tick, paint, flash, editButton, cancelButton, resetButton, reset: () => set({z: 1}, true),
+    editing: () => editing};
 }
 

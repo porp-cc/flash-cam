@@ -106,9 +106,10 @@ try {
   await page.getByRole('button', {name: '周末', exact: true}).click();
   await pictures(page, 2);
   await page.getByRole('button', {name: '去', exact: true}).click();
-  assert.deepEqual(await page.locator('#grid h2').allTextContents(), ['去', '周末']);
-  assert.equal(await page.locator('#grid article').count(), 3);
-  await page.getByRole('button', {name: '去', exact: true}).click();
+  // Tabs switch rather than stack: only 去 is shown and pressed.
+  assert.equal(await page.locator('#grid h2').count(), 0);
+  assert.equal(await page.locator('#grid article').count(), 1);
+  assert.deepEqual(await page.locator('#tabs [aria-pressed=true]').allTextContents(), ['去']);
   await page.getByRole('button', {name: '全部', exact: true}).click();
   assert.equal(await page.locator('#grid article').count(), 13);
   await page.getByRole('button', {name: '周末', exact: true}).click();
@@ -120,18 +121,17 @@ try {
   await picture.hover();
   await page.mouse.wheel(0, -100);
   await page.waitForTimeout(150);
-  assert.equal(await transform(), idle, 'main page photos are view-only');
-  await page.getByRole('button', {name: '全屏预览'}).first().click();
-  const fullPic = page.locator('#full .pic');
-  await fullPic.dblclick();
-  const bounds = await fullPic.boundingBox();
+  assert.equal(await transform(), idle, 'outside edit mode the photo ignores zoom gestures');
+  await page.locator('#grid article').first().getByRole('button',{name:'調整縮放和位置',exact:true}).click();
+  await picture.dblclick();
+  const bounds = await picture.boundingBox();
   await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
   await page.mouse.down();
   await page.mouse.move(bounds.x + bounds.width / 2 + 70, bounds.y + bounds.height / 2 + 45, {steps: 7});
   await page.mouse.up();
   await page.mouse.wheel(0, -100);
   await page.waitForTimeout(200);
-  await page.locator('#exit').click();
+  await page.locator('#grid article').first().getByRole('button',{name:'儲存這次調整',exact:true}).click();
   const view = await transform();
   assert.match(view, /scale\(2\.3\)/);
   assert.doesNotMatch(view, /translate\(0%,0%\)/);
@@ -167,21 +167,30 @@ try {
     failure = '';
     console.log('PASS 429 retains old frame; 403 stops and retains old frame');
   }
-  await page.getByRole('button', {name: '全屏预览'}).first().click();
-  await page.locator('#full .pic').dblclick();
-  await page.locator('#exit').click();
+  await page.locator('#grid article').first().getByRole('button',{name:'調整縮放和位置',exact:true}).click();
+  await picture.dblclick();
   assert.match(await transform(), /scale\(1\)/);
+  await page.locator('#grid article').first().getByRole('button',{name:'儲存這次調整',exact:true}).click();
   await page.reload();
   await pictures(page, 2);
+  await page.locator('#grid article').first().getByRole('button',{name:'調整縮放和位置',exact:true}).click();
+  await picture.dblclick();
+  await page.locator('#grid article').first().getByRole('button',{name:'儲存這次調整',exact:true}).click();
+  assert.equal(await transform(), view);
+  // Fullscreen is for looking: it opens at 100% and moving around there keeps the saved framing.
   await page.getByRole('button', {name: '全屏预览'}).first().click();
+  assert.match(await page.locator('#full .pic img').evaluate(el => el.style.transform), /scale\(1\)/);
   await page.locator('#full .pic').dblclick();
+  await page.locator('#full .pic').hover();
+  await page.mouse.wheel(0, -100);
+  assert.doesNotMatch(await page.locator('#full .pic img').evaluate(el => el.style.transform), /scale\(1\)/);
   await page.locator('#exit').click();
   assert.equal(await transform(), view);
   await page.getByRole('button', {name: '全屏预览'}).first().click();
   await page.keyboard.press('ArrowRight');
   assert.equal(await page.locator('#full-name').textContent(), 'SG → JB · Causeway');
   await page.keyboard.press('Escape');
-  console.log('PASS stable refresh, drag/zoom persistence and fullscreen navigation');
+  console.log('PASS stable refresh, edit-mode zoom persistence, view-only fullscreen from 100% and navigation');
 
   await page.locator('#manage').click();
   accept(page, '出发');
@@ -236,7 +245,13 @@ try {
   await page.locator('#settings-transfer').waitFor({state:'hidden'});
   assert.deepEqual((await data(page)).groups['出发'],images);
   assert.equal((await data(page)).worker, workerBefore);
-  console.log('PASS complete settings file export/import, clipboard copy/paste and share link');
+  await page.locator('#share').click();
+  await page.locator('#toast').getByText(/^分享連結已複製/).waitFor({state:'visible'});
+  assert.match(await page.evaluate(() => navigator.clipboard.readText()), /#share=[A-Za-z0-9_-]+$/);
+  await page.locator('#manage').click();
+  assert.match(await page.locator('#app-version').textContent(), /^v\d+\.\d+\.\d+$/);
+  await page.locator('#close').click();
+  console.log('PASS complete settings file export/import, clipboard copy/paste share link, header share and version');
 
   await page.locator('#manage').click();
   await page.getByRole('button', {name: '编辑 JB → SG · Causeway', exact: true}).click();
@@ -271,7 +286,6 @@ try {
   assert.notEqual(await page.locator('#grid article > .pic > img').first().evaluate(el=>el.style.transform), await page.locator('#grid article > .pic > img').nth(1).evaluate(el=>el.style.transform));
   const photo = page.locator('#grid article').first();
   const duplicate = page.locator('#grid article').nth(1);
-  assert.equal(await photo.locator('.info button').count(), 1, 'main cards only offer fullscreen');
   // Settings is where a copy is framed and named.
   await page.locator('#manage').click();
   await page.getByRole('button',{name:'調整畫面 JB → SG · Causeway · 副本 2',exact:true}).click();
@@ -367,35 +381,37 @@ try {
     assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert.equal((await mobile.locator('#grid').evaluate(grid => getComputedStyle(grid).gridTemplateColumns)).split(' ').length, cols);
   }
+  await mobile.getByRole('button',{name:'重置缩放'}).first().tap();
+  const boundsMobile = await mobile.locator('#grid .pic').first().boundingBox();
+  const middle = {x: boundsMobile.x + boundsMobile.width / 2, y: boundsMobile.y + boundsMobile.height / 2};
   const cdpMobile = await phone.newCDPSession(mobile);
-  // Fullscreen is where a photo is zoomed and moved.
-  await mobile.locator('#grid article').first().getByRole('button',{name:'全屏预览'}).tap();
-  await mobile.locator('#full').waitFor({state:'visible'});
-  await mobile.locator('#full').getByRole('button',{name:'重置缩放'}).tap();
-  const fullBox = await mobile.locator('#full .pic').boundingBox();
-  const middle = {x: fullBox.x + fullBox.width / 2, y: fullBox.y + fullBox.height / 2};
   const touch = spread => [{id: 1, x: middle.x - spread, y: middle.y}, {id: 2, x: middle.x + spread, y: middle.y}];
+  await mobile.locator('#grid article').first().getByRole('button',{name:'調整縮放和位置',exact:true}).tap();
   await cdpMobile.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: touch(8)});
   await cdpMobile.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: touch(25)});
   await cdpMobile.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
-  await mobile.waitForFunction(() => document.querySelector('#full .pic').dataset.zoomed === 'true');
-  const panStart = await mobile.locator('#full .pic img').evaluate(el => el.style.transform);
-  await cdpMobile.send('Input.dispatchTouchEvent', {type:'touchStart', touchPoints:[{id:1,x:middle.x,y:middle.y}]});
-  for (let distance = 10; distance <= 60; distance += 10) {
-    await cdpMobile.send('Input.dispatchTouchEvent', {type:'touchMove', touchPoints:[{id:1,x:middle.x+distance,y:middle.y}]});
-    await mobile.waitForTimeout(15);
-  }
-  await cdpMobile.send('Input.dispatchTouchEvent', {type:'touchEnd', touchPoints:[]});
-  assert.notEqual(await mobile.locator('#full .pic img').evaluate(el => el.style.transform), panStart);
-  await mobile.locator('#exit').tap();
   await mobile.waitForFunction(() => document.querySelector('#grid .pic').dataset.zoomed === 'true');
+  await mobile.locator('#grid article').first().getByRole('button',{name:'儲存這次調整',exact:true}).tap();
   await mobile.getByRole('button', {name:'全部',exact:true}).tap();
   await mobile.locator('#cols').selectOption('1');
   const scrollPic = mobile.locator('#grid .pic').nth(1);
-  await mobile.locator('#grid article').nth(1).getByRole('button',{name:'全屏预览'}).tap();
-  await mobile.locator('#full .pic').dblclick();
-  await mobile.locator('#exit').tap();
+  const scrollCard = mobile.locator('#grid article').nth(1);
+  await scrollCard.getByRole('button',{name:'調整縮放和位置',exact:true}).tap();
+  await scrollPic.dblclick();
   assert.equal(await scrollPic.getAttribute('data-zoomed'), 'true');
+  // In edit mode one finger moves the photo, not the page.
+  const editBox = await scrollPic.boundingBox();
+  const editStart = await scrollPic.locator('img').evaluate(el => el.style.transform);
+  const ex = editBox.x + editBox.width * .5, ey = editBox.y + editBox.height * .6;
+  await cdpMobile.send('Input.dispatchTouchEvent', {type:'touchStart', touchPoints:[{id:1,x:ex,y:ey}]});
+  for (let distance = 10; distance <= 60; distance += 10) {
+    await cdpMobile.send('Input.dispatchTouchEvent', {type:'touchMove', touchPoints:[{id:1,x:ex,y:ey-distance}]});
+    await mobile.waitForTimeout(15);
+  }
+  await cdpMobile.send('Input.dispatchTouchEvent', {type:'touchEnd', touchPoints:[]});
+  assert.notEqual(await scrollPic.locator('img').evaluate(el => el.style.transform), editStart);
+  assert.ok(await mobile.evaluate(() => scrollY < 5), 'edit mode must not scroll the page');
+  await scrollCard.getByRole('button',{name:'儲存這次調整',exact:true}).tap();
   const scrollBox = await scrollPic.boundingBox();
   const x = scrollBox.x + scrollBox.width * .5;
   const y = scrollBox.y + scrollBox.height * .8;
@@ -424,17 +440,17 @@ try {
   await mobile.locator('#pull-refresh').waitFor({state:'hidden'});
   await phone.close();
   console.log('PASS pull-to-refresh gesture from the top');
-  console.log('PASS mobile 1/2/3 columns, fullscreen pinch and drag, and native single-finger scrolling on a zoomed main photo');
+  console.log('PASS mobile 1/2/3 columns, edit-mode pinch and drag, and native single-finger scrolling outside edit mode');
 
   if (process.env.TEST_PWA_UPDATE) {
     const path = new URL('../site/sw.js', import.meta.url);
     const original = await readFile(path, 'utf8');
     try {
-      await writeFile(path, original.replace("const VERSION = '0.6.8';", "const VERSION = '0.6.9-test';"));
+      await writeFile(path, original.replace("const VERSION = '0.6.9';", "const VERSION = '0.6.10-test';"));
       await page.evaluate(async () => (await navigator.serviceWorker.ready).update());
       await page.waitForFunction(async () => {
         const keys = await caches.keys();
-        return keys.some(key => key.includes('checkpoint-shell-0.6.9-test')) && !keys.some(key => key.includes('checkpoint-shell-0.6.8'));
+        return keys.some(key => key.includes('checkpoint-shell-0.6.10-test')) && !keys.some(key => key.includes('checkpoint-shell-0.6.9'));
       });
       assert.ok((await data(page)).groups['出发']);
       console.log('PASS service worker updates and clears older shell without erasing lists');

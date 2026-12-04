@@ -46,7 +46,9 @@ export function normalize(value = fresh()) {
   result.selectedLists = Array.isArray(value.selectedLists)
     ? [...new Set(value.selectedLists.filter(name => typeof name === 'string' && Object.hasOwn(result.groups, name)))]
     : legacyTab === ALL ? [] : [legacyTab];
-  result.tab = result.selectedLists.includes(legacyTab) ? legacyTab : result.selectedLists.at(-1) || ALL;
+  // Older versions let several lists be shown at once; keep just one now that tabs switch.
+  if (result.selectedLists.length > 1) result.selectedLists = [result.selectedLists.includes(legacyTab) ? legacyTab : result.selectedLists.at(-1)];
+  result.tab = result.selectedLists[0] || ALL;
   if ([1, 2, 3].includes(value.cols)) result.cols = value.cols;
   if ([0, 30, 60, 120].includes(value.interval)) result.interval = value.interval;
   if (['system', 'light', 'dark'].includes(value.theme)) result.theme = value.theme;
@@ -164,11 +166,10 @@ export function activeIds(settings, cameras) {
   return [...new Set(visibleLists(settings).flatMap(scope => listEntries(scope, settings, cameras).map(entryCamera)))];
 }
 
-export function toggleList(settings, name) {
-  if (name === ALL) settings.selectedLists = [];
-  else if (settings.selectedLists.includes(name)) settings.selectedLists = settings.selectedLists.filter(item => item !== name);
-  else if (Object.hasOwn(settings.groups, name)) settings.selectedLists.push(name);
-  settings.tab = settings.selectedLists.includes(name) ? name : settings.selectedLists.at(-1) || ALL;
+// Tabs switch: choosing a list shows only that list; 全部 shows every available source.
+export function selectList(settings, name) {
+  settings.selectedLists = name !== ALL && Object.hasOwn(settings.groups, name) ? [name] : [];
+  settings.tab = settings.selectedLists[0] || ALL;
 }
 
 export function deleteGroup(settings, name) {

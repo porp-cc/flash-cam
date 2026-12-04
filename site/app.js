@@ -1,4 +1,5 @@
-import {ALL, activeIds, catalog, deleteGroup, entryCamera, entrySlot, https, legacyRegions, listEntries, loadSettings, normalize, parseRegions, removeListEntry, renameGroup, roi, roiSourceKey, saveSettings, toggleList, visibleLists, zoomKey} from './model.js';
+import {ALL, activeIds, catalog, deleteGroup, entryCamera, entrySlot, https, legacyRegions, listEntries, loadSettings, normalize, parseRegions, removeListEntry, renameGroup, roi, roiSourceKey, saveSettings, selectList, visibleLists, zoomKey} from './model.js';
+import {VERSION} from './version.js';
 import {put, read} from './db.js';
 import {frameStore} from './frames.js';
 import {button, frameIssue, makePicture, node} from './view.js';
@@ -89,7 +90,7 @@ function drawTabs() {
   const selected = visibleLists(s);
   const tabs = [ALL, ...Object.keys(s.groups)].map(name => {
     const tab = button(name, () => {
-      toggleList(s, name);
+      selectList(s, name);
       save();
       render();
       refresh();
@@ -147,8 +148,7 @@ function render() {
         view.wrap.prepend(refreshButton(id, view));
         const fullButton = button('⛶', () => openFull(scope, entry), '全屏预览');
         fullButton.classList.add('icon');
-        // The main page is for watching; zoom, names and copies are adjusted from Settings.
-        info.append(fullButton);
+        info.append(view.editButton, view.cancelButton, view.resetButton, fullButton);
         article.append(view.wrap, info);
         card = {id, article, view, revision: viewRevision, name};
         cards.set(key, card);
@@ -206,17 +206,19 @@ function refreshButton(id, view) {
   return control;
 }
 
-function openFull(scope, entry) {
+// Fullscreen from a card is for looking: it opens at 100% and leaves the saved framing alone.
+// Opened with `adjust` (Settings ⤢) it edits and saves that card's framing.
+function openFull(scope, entry, {adjust = false} = {}) {
   const id = entryCamera(entry);
   const slot = entrySlot(entry);
   const source = cameras.get(id);
   if (!source) return;
   const camera = {...source,name:s.labels[zoomKey(scope,slot)] || source.name};
-  fullLocation = {scope, id, slot};
+  fullLocation = {scope, id, slot, adjust};
   const images = listEntries(scope, s, cameras);
-  $('full-name').textContent = camera.name;
+  $('full-name').textContent = camera.name + (adjust ? ' · 調整中（自動儲存）' : '');
   $('prev').disabled = $('next').disabled = images.length < 2;
-  fullView = makePicture(camera, scope, slot, s, deferSave, sync, stepFull, () => editCamera(cameras.get(id)), {free: true});
+  fullView = makePicture(camera, scope, slot, s, deferSave, sync, stepFull, () => editCamera(cameras.get(id)), {free: true, temporary: !adjust});
   fullView.wrap.prepend(refreshButton(id, fullView));
   $('full-pic').replaceChildren(fullView.wrap);
   $('full-actions').replaceChildren(fullView.resetButton);
@@ -227,11 +229,11 @@ function openFull(scope, entry) {
 
 function stepFull(direction) {
   if (!fullLocation) return;
-  const {scope, slot} = fullLocation;
+  const {scope, slot, adjust} = fullLocation;
   const images = listEntries(scope, s, cameras);
   if (images.length < 2) return;
   const index = images.findIndex(entry => entrySlot(entry) === slot);
-  openFull(scope, images[(index + direction + images.length) % images.length]);
+  openFull(scope, images[(index + direction + images.length) % images.length], {adjust});
 }
 $('prev').onclick = () => stepFull(-1);
 $('next').onclick = () => stepFull(1);
@@ -259,7 +261,7 @@ function orderGroup() {
     const down = button('↓', () => move(index, index + 1), name + ' 下移');
     up.disabled = index === 0;
     down.disabled = index === ids.length - 1;
-    const adjust = button('⤢', () => openFull(group, entry), '調整畫面 ' + label);
+    const adjust = button('⤢', () => openFull(group, entry, {adjust: true}), '調整畫面 ' + label);
     const copy = button('⧉', () => {
       ids.splice(index + 1, 0, {id, slot: 'copy:' + crypto.randomUUID()});
       updateOrder();
@@ -763,12 +765,49 @@ $('export-copy').onclick = async () => {
   }
 };
 
+async function shareLink() {
+  const link = new URL(location.pathname, location.origin);
+  link.hash = 'share=' + await encodeShare(shareJson());
+  return link.href;
+}
+
+let toastTimer;
+function toast(message) {
+  clearTimeout(toastTimer);
+  $('toast').textContent = message;
+  $('toast').hidden = false;
+  toastTimer = setTimeout(() => { $('toast').hidden = true; }, 2600);
+}
+
+// Phones get the system share sheet; elsewhere the link is copied.
+$('share').onclick = async () => {
+  let url;
+  try {
+    url = await shareLink();
+  } catch {
+    toast('這個瀏覽器無法建立分享連結，請到設定改用 JSON 匯出。');
+    return;
+  }
+  if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+    try {
+      await navigator.share({title: 'Checkpoint View', text: '我的清單、副本和命名', url});
+      return;
+    } catch (error) {
+      if (error.name === 'AbortError') return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    toast('分享連結已複製。對方打開後確認，就會套用你的清單、副本和命名。');
+  } catch {
+    toast('無法存取剪貼簿，請到設定 → 匯出 → 複製分享連結。');
+  }
+};
+
 $('export-share').onclick = async () => {
   let value;
   try {
-    const link = new URL(location.pathname, location.origin);
-    link.hash = 'share=' + await encodeShare(shareJson());
-    value = link.href;
+    value = await shareLink();
   } catch {
     transferStatus.textContent = '這個瀏覽器無法建立分享連結，請改用「複製到剪貼簿」分享 JSON。';
     return;
@@ -914,7 +953,7 @@ function resetPull() {
 
 document.addEventListener('touchstart', event => {
   if (scrollY > 1 || isPullingRefresh || event.touches.length !== 1 ||
-    event.target.closest('dialog, button, input, select, nav')) {
+    event.target.closest('dialog, button, input, select, nav, .pic[data-editing=true]')) {
     resetPull();
     return;
   }
@@ -950,6 +989,7 @@ document.addEventListener('touchend', async event => {
 document.addEventListener('touchcancel', resetPull, {passive:true});
 
 async function start() {
+  $('app-version').textContent = 'v' + VERSION;
   render();
   let providers = {};
   try {

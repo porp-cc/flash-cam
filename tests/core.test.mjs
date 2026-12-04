@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {activeIds, catalog, entryCamera, entrySlot, legacyRegions, listEntries, normalize, parseRegions, position, renameGroup, roi, roiSourceKey, toggleList, visibleLists, zoomKey} from '../site/model.js';
+import {activeIds, catalog, entryCamera, entrySlot, legacyRegions, listEntries, normalize, parseRegions, position, renameGroup, roi, roiSourceKey, selectList, visibleLists, zoomKey} from '../site/model.js';
 import {freshness, parseStamp, retryAt} from '../site/time.js';
 import worker, {allowedSource, OcrBackup} from '../worker/index.js';
 import {frameIssue} from '../site/view.js';
@@ -13,7 +13,7 @@ test('defaults, v3 migration, deduplication, rename and JSON round trip', () => 
   assert.equal(s.zoom[zoomKey('去|北', 'camera')].z, 3);
   assert.ok(renameGroup(s, '去|北', '北'));
   assert.equal(s.tab, '北');
-  toggleList(s, '全部');
+  selectList(s, '全部');
   assert.deepEqual(activeIds(s, new Map([['camera', {id:'camera'}], ['second', {id:'second'}]])), ['camera', 'second']);
   assert.deepEqual(normalize(JSON.parse(JSON.stringify(s))), s);
   assert.throws(() => normalize({schema: 5, groups: {}}));
@@ -63,7 +63,7 @@ test('Worker rejects unmatched origins, hosts, URLs, and rate limited requests',
 });
 
 
-test('all available sources, multiselect and independently named duplicate entries', () => {
+test('all available sources, single-list tabs and independently named duplicate entries', () => {
   const copy = {id: 'one', slot: 'copy:aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'};
   const settings = normalize({groups: {去: ['one', copy], 回: ['one', 'retired']}, tab: '去', zoom: {}, custom: {}});
   const cameras = new Map([
@@ -72,10 +72,11 @@ test('all available sources, multiselect and independently named duplicate entri
   assert.deepEqual(listEntries('全部', settings, cameras), ['one','new']);
   assert.deepEqual(listEntries('去', settings, cameras).map(entryCamera), ['one','one']);
   assert.deepEqual(listEntries('去', settings, cameras).map(entrySlot), ['one',copy.slot]);
-  toggleList(settings, '回');
-  assert.deepEqual(visibleLists(settings), ['去','回']);
+  selectList(settings, '回');
+  assert.deepEqual(visibleLists(settings), ['回']);
+  assert.deepEqual(normalize({...settings, selectedLists: ['去', '回'], tab: '去'}).selectedLists, ['去']);
   assert.deepEqual(activeIds(settings,cameras), ['one','retired']);
-  toggleList(settings, '全部');
+  selectList(settings, '全部');
   assert.deepEqual(activeIds(settings,cameras), ['one','new']);
   settings.zoom[zoomKey('去', copy.slot)] = {z: 3, x: .5, y: 0};
   assert.equal(renameGroup(settings, '去', '新'), true);
