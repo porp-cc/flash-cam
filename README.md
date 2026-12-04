@@ -31,7 +31,7 @@ LTA Traffic Images 由新加坡 Land Transport Authority 提供，依据 [数据
 
 ## Cloudflare Worker
 
-正式站默认使用 [Checkpoint View 图片 Worker](https://checkpoint-view-images.keemaggie0505.workers.dev/)。部署自己的实例时可使用以下步骤。
+正式站會使用內建圖片讀取服務。部署自己的實例時可使用以下步驟。
 
 1. 进入 `worker`，安装最新版 Wrangler 并登录有 Workers 权限的 Cloudflare 账户。例：`npx wrangler login`。
 2. 编辑 `worker/wrangler.toml` 的 `ALLOWED_ORIGINS`，填实际 Pages 来源，如 `https://porp-cc.github.io`，不含项目子路径。多个来源用逗号分隔。本地测试可加 `http://127.0.0.1:8765`。
@@ -44,3 +44,11 @@ LTA Traffic Images 由新加坡 Land Transport Authority 提供，依据 [数据
 - 图卡可单指上下滚动页面，两指缩放和平移。已放大的图卡可单指左右拖动。全屏可任意拖动，1× 时可横向滑动换图。键盘也可用方向键换图，用 `+`、`-` 或 `0` 调整缩放。双击或双点可恢复上次变换。
 - 在后台暂停调度，回到前台按到期时间检查。重复图片保留画面和 OCR 结果。网络失败时保留与该来源对应的最后可用图片。
 - 导出的 JSON 包含清单、顺序、图源、ROI、缩放和偏好。框选区域使用 IndexedDB 按图源保存，并随设置 JSON 导出。在「分享 OCR 設定」可直接复制并贴上 OCR JSON，只套用区域。画面缓存由浏览器管理。
+
+### 私人 OCR 同步
+
+在設定的「私人 OCR 同步」建立備份，並把配對碼存進密碼管理器。在新裝置輸入一次配對碼即可載入區域和時間顯示偏好。之後開啟頁面會自動檢查更新。本機清單、圖片名稱、縮放和照片不會加入同步備份。
+
+瀏覽器以 HKDF 從隨機 256 位元配對碼分別衍生存取憑證和 AES-GCM 加密金鑰。Worker 僅保存密文，一致性由同一配對的 SQLite Durable Object 和版本檢查維護。公開的 HTTPS 路由無法列舉備份，並限制請求和建立頻率。遺失配對碼且所有已配對裝置皆不可用時，無法復原備份。配對碼應保存在密碼管理器，適合個人裝置使用。
+
+沒有內嵌時間的圖源可以改顯示可讀取的 HTTP Last-Modified。「來源更新」表示來源回報的檔案更新時間。實際停更的 BSI 入口在設定的「舊畫面」。
