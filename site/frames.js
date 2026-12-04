@@ -120,9 +120,10 @@ export function frameStore(providers, getSettings, onChange) {
     if (entry.checkedRoi === entry.hash + region) return;
     const hash = entry.hash;
     const blob = entry.blob;
-    const key = 'v3:' + hash + ':' + region;
+    const key = 'v4:' + hash + ':' + region;
     entry.checkedRoi = hash + region;
     entry.stamp = null;
+    entry.ocrClip = null;
     entry.ocrError = '';
     onChange(camera.id);
     const stillRelevant = () => states.get(camera.id) === entry && entry.hash === hash && !entry.camera.useLastModified && roiKey(entry.camera) === region;
@@ -135,7 +136,7 @@ export function frameStore(providers, getSettings, onChange) {
       return;
     }
     entry.stamp = result.stamp ?? null;
-    entry.stampCorner = result.corner || '';
+    entry.ocrClip = result.clip || null;
     entry.ocrError = result.error || '';
     if (result.error === 'OCR 引擎错误') {
       entry.ocrRetry = Date.now() + 300000;
@@ -256,7 +257,7 @@ export function frameStore(providers, getSettings, onChange) {
       entry.lastModified = lastModified;
       if (!result.unchanged) {
         release(entry.src);
-        Object.assign(entry, {src: result.src, blob: result.blob, hash: result.hash, stamp: null, checkedRoi: '', ocrError: result.blob ? '' : 'CORS：OCR 无法读取'});
+        Object.assign(entry, {src: result.src, blob: result.blob, hash: result.hash, stamp: null, ocrClip: null, checkedRoi: '', ocrError: result.blob ? '' : 'CORS：OCR 无法读取'});
         if (result.blob || result.opaque) {
           void put('frames', {key: entry.key, url, blob: result.blob, hash: result.hash, opaque: result.opaque, token: result.token, lastModified}, 60);
         }

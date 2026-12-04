@@ -5,7 +5,7 @@
 :root[data-theme=dark]{color-scheme:dark;--bg:#111820;--surface:#202a34;--text:#e6edf3;--muted:#adbcca;--line:#485867;--active:#d8eaf7;--on-active:#142637;--link:#9ed5ff}
 @media(prefers-color-scheme:dark){:root:not([data-theme]){color-scheme:dark;--bg:#111820;--surface:#202a34;--text:#e6edf3;--muted:#adbcca;--line:#485867;--active:#d8eaf7;--on-active:#142637;--link:#9ed5ff}}
 body{margin:0;background:var(--bg);color:var(--text);font:15px/1.4 system-ui,sans-serif}
-header{position:sticky;top:0;z-index:2;background:var(--surface);border-bottom:1px solid var(--line);padding:env(safe-area-inset-top) max(8px,env(safe-area-inset-right)) 5px max(8px,env(safe-area-inset-left))}
+header{position:sticky;top:0;z-index:10;background:var(--surface);border-bottom:1px solid var(--line);padding:env(safe-area-inset-top) max(8px,env(safe-area-inset-right)) 5px max(8px,env(safe-area-inset-left))}
 .toolbar,nav,main{max-width:1240px;margin:auto}
 .toolbar,.dialog-bar,.section-heading,.row{display:flex;align-items:center;gap:7px}
 .toolbar{min-height:50px}
@@ -27,7 +27,7 @@ nav{display:flex;gap:6px;overflow:auto;padding:2px 2px 4px}
 nav button{max-width:65vw;overflow:hidden;text-overflow:ellipsis;min-width:var(--control)}
 main{padding:7px max(7px,env(safe-area-inset-right)) 14px max(7px,env(safe-area-inset-left));display:grid;gap:7px;grid-template-columns:repeat(var(--cols,1),minmax(0,1fr))}
 article{background:var(--surface);border:1px solid var(--line);border-radius:8px;overflow:hidden;min-width:0}
-.pic{aspect-ratio:16/9;background:var(--well);overflow:hidden;position:relative;touch-action:pan-y;user-select:none}
+.pic{aspect-ratio:16/9;background:var(--well);overflow:hidden;position:relative;touch-action:pan-y;user-select:none;isolation:isolate}
 .pic[data-editing=true]{touch-action:none;cursor:grab;outline:2px solid var(--active);outline-offset:-2px}
 #full .pic{cursor:grab}
 .pic img{display:block;width:100%;height:100%;object-fit:contain;transform-origin:center;pointer-events:none;color:#fff}
@@ -179,3 +179,8 @@ dialog{overscroll-behavior:contain}
 .adjust-actions{margin-top:4px;flex-wrap:nowrap}
 .adjust-actions .grow{min-width:0}
 button.primary{background:var(--active);color:var(--on-active);border-color:var(--active)}
+/* The camera's own clock, cut out and enlarged, when OCR could not read it. */
+.stamp-clip{position:absolute;left:6px;bottom:6px;z-index:1;display:flex;align-items:center;gap:5px;height:auto;min-height:0;min-width:0;padding:3px;border:0;border-radius:6px;background:#1b232be6;color:#fff;box-shadow:0 1px 4px #0008}
+.stamp-clip-mark{display:grid;place-items:center;width:16px;height:16px;border-radius:50%;background:#c98a00;color:#111;font-size:11px;font-weight:800}
+.stamp-clip-image{display:block;background-repeat:no-repeat;border-radius:3px;image-rendering:auto}
+.order-thumb .stamp-clip{display:none}

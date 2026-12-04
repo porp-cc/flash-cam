@@ -47,7 +47,13 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
   const notice = node('span', 'image-notice');
   notice.setAttribute('role', 'status');
   notice.hidden = true;
-  wrap.append(img, age, error, notice);
+  // When OCR fails, the camera's own clock is cut out of the photo and shown enlarged bottom-left.
+  const clip = button('', () => openOcr?.(), '');
+  clip.className = 'stamp-clip';
+  clip.hidden = true;
+  const clipImage = node('span', 'stamp-clip-image');
+  clip.append(node('span', 'stamp-clip-mark', '!'), clipImage);
+  wrap.append(img, age, clip, error, notice);
   const key = zoomKey(tab, slot);
   const unzoomed = () => ({z: 1, x: 0, y: 0, last: {z: 2, x: 0, y: 0}});
   // A temporary view never touches the saved framing. Fullscreen browsing starts at 100%;
@@ -298,9 +304,9 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
     age.tabIndex = interactive ? 0 : -1;
     age.dataset.level = '';
     age.dataset.issue = String(Boolean(issue));
-    // Keep the badge off the photo's own clock: a failed read goes bottom-left, and a clock found
-    // top-right pushes the badge to the bottom-right.
-    age.dataset.corner = issue ? 'bl' : entry?.stampCorner === 'tr' ? 'br' : 'tr';
+    // A read time sits top-right; only a failed read moves down, out of the way of the photo.
+    age.dataset.corner = issue ? 'bl' : 'tr';
+    showClip(issue);
     if (mode) {
       const stamp = entry?.lastModified;
       if (stamp != null) {
@@ -325,6 +331,28 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
       age.title = age.textContent;
     }
   }
+
+  // Show the region OCR judged most text-like, scaled up, in place of the failure badge.
+  function showClip(issue) {
+    const region = issue && issue.label === '時間戳解析失敗' ? entry?.ocrClip : null;
+    const ready = region && entry?.src && img.naturalWidth;
+    clip.hidden = !ready;
+    age.hidden = Boolean(ready);
+    if (!ready) return;
+    const [left, top, width, height] = region;
+    const ratio = (width * img.naturalWidth) / (height * img.naturalHeight);
+    const box = wrap.getBoundingClientRect();
+    const clipHeight = Math.max(16, Math.min(28, (box.width - 46) / ratio, box.height * .16));
+    Object.assign(clipImage.style, {
+      width: clipHeight * ratio + 'px', height: clipHeight + 'px',
+      backgroundImage: 'url("' + entry.src + '")',
+      backgroundSize: (10000 / width) + '% ' + (10000 / height) + '%',
+      backgroundPosition: (width < 100 ? left / (100 - width) * 100 : 0) + '% ' + (height < 100 ? top / (100 - height) * 100 : 0) + '%'
+    });
+    clip.title = '無法自動辨識時間。這是圖上的時間區域，點擊可設定 OCR 區域。';
+    clip.setAttribute('aria-label', clip.title);
+  }
+  img.addEventListener('load', () => tick());
 
   function update(value) {
     entry = value;

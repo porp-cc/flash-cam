@@ -86,9 +86,9 @@ function bright(area, threshold) {
 
 // Night scenes put dotted lights behind the clock. Keep bright blobs sized like characters,
 // plus (when `band`) the small separators that sit on the same line as those characters.
-function glyphs(area, threshold, band, imageWidth, imageHeight) {
+function glyphs(area, on, band, imageWidth, imageHeight) {
   const {w, h} = area;
-  const on = bright(area, threshold);
+  if (!on) return null;
   const label = new Int32Array(w * h).fill(-1);
   const parts = [];
   const stack = [];
@@ -134,6 +134,38 @@ function glyphs(area, threshold, band, imageWidth, imageHeight) {
       : sized(part);
     if (keep) for (const p of part.pixels) ink[p] = 1;
   }
+  ink.characters = characters.length;
+  // Bounds of the characters on the clock line, padded, so a failed read can show just the clock.
+  const line = characters.filter(part => Math.abs((part.y0 + part.y1) / 2 - middle) < size * .6);
+  // Wider side padding: the separators and last digits are often filtered out as small blobs.
+  const pad = size * .45;
+  const side = size * 1.6;
+  ink.box = {
+    x0: Math.max(0, Math.min(...line.map(part => part.x0)) - side), y0: Math.max(0, Math.min(...line.map(part => part.y0)) - pad),
+    x1: Math.min(w, Math.max(...line.map(part => part.x1)) + side), y1: Math.min(h, Math.max(...line.map(part => part.y1)) + pad)
+  };
+  return ink;
+}
+
+// The clock's own colour: the average of the brightest few pixels in the area. Keeping only pixels
+// close to that colour (and blanking every other colour) helps with coloured or tinted clocks.
+function fontColour(area, tolerance) {
+  const {w, h, data} = area;
+  const n = w * h;
+  const lum = new Float32Array(n);
+  for (let i = 0; i < n; i++) lum[i] = data[i * 4] * .299 + data[i * 4 + 1] * .587 + data[i * 4 + 2] * .114;
+  const cut = Float32Array.from(lum).sort()[Math.floor(n * .97)];
+  let r = 0, g = 0, b = 0, count = 0;
+  for (let i = 0; i < n; i++) {
+    if (lum[i] < cut) continue;
+    r += data[i * 4]; g += data[i * 4 + 1]; b += data[i * 4 + 2]; count++;
+  }
+  if (!count) return null;
+  r /= count; g /= count; b /= count;
+  const ink = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    ink[i] = Math.hypot(data[i * 4] - r, data[i * 4 + 1] - g, data[i * 4 + 2] - b) < tolerance ? 1 : 0;
+  }
   return ink;
 }
 
@@ -141,11 +173,14 @@ function glyphs(area, threshold, band, imageWidth, imageHeight) {
 const ATTEMPTS = [
   (area) => bright(area, 160),
   (area) => bright(area, 190),
-  (area, width, height) => glyphs(area, 180, true, width, height),
-  (area, width, height) => glyphs(area, 160, true, width, height),
-  (area, width, height) => glyphs(area, 215, false, width, height),
-  (area, width, height) => glyphs(area, 200, false, width, height),
-  (area, width, height) => glyphs(area, 175, false, width, height)
+  (area, width, height) => glyphs(area, bright(area, 180), true, width, height),
+  (area, width, height) => glyphs(area, bright(area, 160), true, width, height),
+  (area, width, height) => glyphs(area, bright(area, 215), false, width, height),
+  (area, width, height) => glyphs(area, bright(area, 200), false, width, height),
+  (area, width, height) => glyphs(area, bright(area, 175), false, width, height),
+  (area) => fontColour(area, 60),
+  (area, width, height) => glyphs(area, fontColour(area, 60), true, width, height),
+  (area, width, height) => glyphs(area, fontColour(area, 90), false, width, height)
 ];
 
 // Beat the Jam swaps an offline camera for a black "CAM DOWN" card; there is no clock to read.
@@ -175,28 +210,35 @@ export function readStamp(key, blob, customRoi, stillRelevant) {
       // so a camera that really stopped still shows its old time, but a one-off misread does not.
       const distant = new Map();
       const regions = customRoi ? [customRoi] : DEFAULT_REGIONS;
-      for (const [index, region] of regions.entries()) {
-        // Which corner holds the clock, so the status badge can stay clear of it.
-        const corner = customRoi
-          ? (region[1] + region[3] / 2 > 50 ? 'b' : 't') + (region[0] + region[2] / 2 > 50 ? 'r' : 'l')
-          : ['tl', 'tr', 'bl', 'br'][index];
+      // If nothing parses, report the area that looks most like a line of text, so the card can
+      // show the camera's own clock instead.
+      let clip = customRoi ? {region: customRoi, characters: Infinity} : null;
+      for (const region of regions) {
         const area = crop(bitmap, region);
         for (const attempt of ATTEMPTS) {
           if (!stillRelevant()) return null;
           const ink = attempt(area, bitmap.width * area.k, bitmap.height * area.k);
           if (!ink) continue;
+          if (ink.characters > (clip?.characters ?? 0)) {
+            const {x0, y0, x1, y1} = ink.box;
+            const [left, top, width, height] = region;
+            clip = {characters: ink.characters, region: [
+              left + width * x0 / area.w, top + height * y0 / area.h, width * (x1 - x0) / area.w, height * (y1 - y0) / area.h
+            ].map(value => Math.round(value * 100) / 100)};
+          }
           const {data} = await worker.recognize(render(area, ink));
           const stamp = parseStamp(data.text);
           if (stamp === null) continue;
-          if (Math.abs(Date.now() - stamp) < 6 * 3600000) return {stamp, corner};
+          if (Math.abs(Date.now() - stamp) < 6 * 3600000) return {stamp};
           const minute = Math.round(stamp / 60000);
-          const seen = distant.get(minute) || {count: 0, result: {stamp, corner}};
+          const seen = distant.get(minute) || {count: 0, result: {stamp}};
           seen.count++;
           distant.set(minute, seen);
           if (seen.count >= 2) return seen.result;
         }
       }
-      return {error: '时间戳解析失败'};
+      // Six or more character-sized shapes is a fair sign of a clock line worth showing.
+      return {error: '时间戳解析失败', clip: clip && clip.characters >= 6 ? clip.region : null};
     } catch {
       const previous = engine;
       engine = null;

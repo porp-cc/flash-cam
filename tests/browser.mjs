@@ -416,6 +416,20 @@ try {
     assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert.equal((await mobile.locator('#grid').evaluate(grid => getComputedStyle(grid).gridTemplateColumns)).split(' ').length, cols);
   }
+  // A card's refresh button must slide under the sticky header, not over it.
+  const onTop = await mobile.evaluate(async () => {
+    const button = document.querySelector('#grid .refresh-camera');
+    const header = document.querySelector('header');
+    document.body.style.paddingBottom = '2000px';
+    scrollBy(0, button.getBoundingClientRect().top - header.getBoundingClientRect().bottom + 30);
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    const box = button.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    scrollTo(0, 0);
+    document.body.style.paddingBottom = '';
+    return header.contains(hit) ? 'header' : hit?.className || hit?.tagName;
+  });
+  assert.equal(onTop, 'header');
   await mobile.getByRole('button',{name:'重置缩放'}).first().tap();
   const boundsMobile = await mobile.locator('#grid .pic').first().boundingBox();
   const middle = {x: boundsMobile.x + boundsMobile.width / 2, y: boundsMobile.y + boundsMobile.height / 2};
@@ -494,11 +508,11 @@ try {
     const path = new URL('../site/sw.js', import.meta.url);
     const original = await readFile(path, 'utf8');
     try {
-      await writeFile(path, original.replace("const VERSION = '0.6.13';", "const VERSION = '0.6.14-test';"));
+      await writeFile(path, original.replace("const VERSION = '0.6.14';", "const VERSION = '0.6.15-test';"));
       await page.evaluate(async () => (await navigator.serviceWorker.ready).update());
       await page.waitForFunction(async () => {
         const keys = await caches.keys();
-        return keys.some(key => key.includes('checkpoint-shell-0.6.14-test')) && !keys.some(key => key.includes('checkpoint-shell-0.6.13'));
+        return keys.some(key => key.includes('checkpoint-shell-0.6.15-test')) && !keys.some(key => key.includes('checkpoint-shell-0.6.14'));
       });
       assert.ok((await data(page)).groups['出发']);
       console.log('PASS service worker updates and clears older shell without erasing lists');
