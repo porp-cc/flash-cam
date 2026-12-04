@@ -148,7 +148,9 @@ function render() {
         info.append(nameButton);
         if (badge) info.append(badge);
         view.wrap.prepend(refreshButton(id, view));
-        info.append(view.editButton, view.cancelButton, view.resetButton, button('⛶', () => openFull(scope, entry), '全屏预览'));
+        const fullButton = button('⛶', () => openFull(scope, entry), '全屏预览');
+        fullButton.classList.add('icon');
+        info.append(view.editButton, view.cancelButton, view.resetButton, fullButton);
         article.append(view.wrap, info);
         card = {id, article, view, revision: viewRevision, name, nameButton};
         cards.set(key, card);
@@ -235,7 +237,6 @@ function stepFull(direction) {
 $('prev').onclick = () => stepFull(-1);
 $('next').onclick = () => stepFull(1);
 $('exit').onclick = () => $('full').close();
-$('full-reset').onclick = () => fullView?.reset();
 $('full').onclose = () => { fullLocation = fullView = null; $('full-pic').replaceChildren(); };
 $('full').onkeydown = event => {
   if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
@@ -257,6 +258,8 @@ function orderGroup() {
     const label = number > 1 ? name + ' · 副本 ' + number : name;
     const up = button('↑', () => move(index, index - 1), name + ' 上移');
     const down = button('↓', () => move(index, index + 1), name + ' 下移');
+    up.classList.add('icon');
+    down.classList.add('icon');
     up.disabled = index === 0;
     down.disabled = index === ids.length - 1;
     const copy = button('加副本', () => {

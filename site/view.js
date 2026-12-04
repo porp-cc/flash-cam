@@ -65,6 +65,7 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
   const cancelButton = button('取消', () => cancelEdit(), '放棄這次調整');
   cancelButton.hidden = true;
   const resetButton = button('1×', () => set({z: 1}, true), '重置缩放');
+  resetButton.classList.add('icon');
   const pointers = new Map();
 
   function paint() {
@@ -75,6 +76,7 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
     resetButton.hidden = z === 1;
     cancelButton.hidden = !editing;
     editButton.textContent = editing ? '儲存' : '✎';
+    editButton.classList.toggle('icon', !editing);
     editButton.title = editing ? '儲存這次調整' : '調整縮放和位置';
     editButton.setAttribute('aria-label', editButton.title);
     editButton.setAttribute('aria-pressed', String(editing));

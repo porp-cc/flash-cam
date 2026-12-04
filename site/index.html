@@ -13,7 +13,7 @@
 </head>
 <body>
 <header>
-  <div class="toolbar"><h1>Checkpoint View</h1><button id="refresh" aria-label="刷新" title="刷新">↻</button><select id="cols" aria-label="布局"><option value="1">单列</option><option value="2">双列</option><option value="3">三列</option></select><button id="manage">设置</button></div>
+  <div class="toolbar"><h1>Checkpoint View</h1><button id="refresh" class="icon" aria-label="刷新" title="刷新">↻</button><select id="cols" aria-label="布局"><option value="1">单列</option><option value="2">双列</option><option value="3">三列</option></select><button id="manage">设置</button></div>
   <nav id="tabs" aria-label="摄像头清单"></nav>
 </header>
 <div id="pull-refresh" role="status" hidden></div>
@@ -118,7 +118,7 @@ if (location.protocol === "file:") {
   </form>
 </dialog>
 <dialog id="full" aria-labelledby="full-name">
-  <div class="dialog-bar"><h2 id="full-name"></h2><button id="prev" aria-label="上一张" title="上一张">←</button><button id="next" aria-label="下一张" title="下一张">→</button><span id="full-actions"></span><button id="full-reset" aria-label="重置缩放" title="重置缩放">1×</button><button id="exit" aria-label="关闭预览" title="关闭预览">✕</button></div>
+  <div class="dialog-bar"><h2 id="full-name"></h2><button id="prev" class="icon" aria-label="上一张" title="上一张">←</button><button id="next" class="icon" aria-label="下一张" title="下一张">→</button><span id="full-actions"></span><button id="exit" class="icon" aria-label="关闭预览" title="关闭预览">✕</button></div>
   <div id="full-pic"></div>
 </dialog>
 <script type="module" src="./app.js"></script>
