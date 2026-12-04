@@ -1,8 +1,8 @@
-const VERSION = '0.5.0';
+const VERSION = '0.6.0';
 const shellName = 'checkpoint-shell-' + VERSION + '-' + self.registration.scope;
 const opaqueName = 'checkpoint-opaque-' + self.registration.scope;
 const scope = new URL(self.registration.scope);
-const files = ['index.html', 'style.css', 'app.js', 'model.js', 'view.js', 'db.js', 'frames.js', 'ocr.js',
+const files = ['index.html', 'style.css', 'app.js', 'model.js', 'view.js', 'db.js', 'frames.js', 'ocr.js', 'ocr-sync.js',
   'time.js', 'providers.js', 'cameras.json', 'manifest.json', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'];
 const shellFiles = new Set(files.map(path => new URL(path, scope).href));
 const pending = new Map();

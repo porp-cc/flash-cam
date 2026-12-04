@@ -1,7 +1,8 @@
 import {ALL, activeIds, catalog, deleteGroup, entryCamera, entrySlot, https, legacyRegions, listEntries, loadSettings, normalize, parseRegions, removeListEntry, renameGroup, roi, roiSourceKey, saveSettings, toggleList, visibleLists, zoomKey} from './model.js';
 import {put, read} from './db.js';
 import {frameStore} from './frames.js';
-import {button, makePicture, node} from './view.js';
+import {button, frameIssue, makePicture, node} from './view.js';
+import {connectBackup} from './ocr-sync.js';
 
 const $ = id => document.getElementById(id);
 const loaded = loadSettings();
@@ -14,6 +15,9 @@ let catalogError = '';
 let defaultWorker = '';
 let ocrProfiles = new Map();
 const savedOcrProfiles = read('ocr-regions', 'profiles');
+const savedPairing = read('ocr-regions', 'pairing');
+let privateSync;
+let lastCloudCheck = 0;
 let fullLocation;
 let fullView;
 let dragging;
@@ -63,8 +67,17 @@ function notify(id) {
     if (card.id === id) card.view.update(entry);
   }
   if (id === fullLocation?.id) fullView?.update(entry);
-  if (editing?.id === id && $('editor').open && entry.src && !$('roi-image').hasAttribute('src')) showRoiImage(entry.src);
+  if (editing?.id === id && $('editor').open) {
+    $('ocr-diagnostic').textContent = frameIssue(entry)?.detail || '';
+    if (entry.src && !$('roi-image').hasAttribute('src')) showRoiImage(entry.src);
+  }
   const thumb = thumbnails.get(id);
+  const diagnostic = thumb?.closest('.source')?.querySelector('.catalog-status');
+  if (diagnostic) {
+    const issue = frameIssue(entry);
+    diagnostic.textContent = issue?.label || '';
+    diagnostic.hidden = !issue;
+  }
   if (thumb && thumb.dataset.current !== (entry.src || '')) {
     thumb.dataset.current = entry.src || '';
     if (entry.src) thumb.src = entry.src;
@@ -121,18 +134,22 @@ function render() {
       wanted.add(key);
       let card = cards.get(key);
       if (!card || card.revision !== viewRevision) {
-        const camera = cameras.get(id);
+        const source = cameras.get(id);
+        const camera = {...source, name:s.labels[key] || source.name};
         const article = node('article');
         const info = node('div', 'info');
         const name = node('b', '', camera.name);
         name.title = camera.name;
-        const view = makePicture(camera, scope, slot, s, deferSave, sync);
+        const view = makePicture(camera, scope, slot, s, deferSave, sync, null, () => editCamera(cameras.get(id)));
         const badge = sourceTag(camera);
-        info.append(name);
+        const nameButton = button('', () => renameImage(scope, entry), '為這張圖命名 ' + camera.name);
+        nameButton.className = 'card-name';
+        nameButton.append(name);
+        info.append(nameButton);
         if (badge) info.append(badge);
         info.append(refreshButton(id, view), view.overviewButton, button('1×', view.reset, '重置缩放'), button('⛶', () => openFull(scope, entry), '全屏预览'));
         article.append(view.wrap, info);
-        card = {id, article, view, revision: viewRevision};
+        card = {id, article, view, revision: viewRevision, name, nameButton};
         cards.set(key, card);
         if (frames) view.update(frames.get(camera));
       }
@@ -163,20 +180,27 @@ function refresh(force = false) {
 }
 
 function refreshButton(id, view) {
-  const control = button('↻', async () => {
+  const control = button('', async () => {
     const camera = cameras.get(id);
     if (!camera || !frames || document.hidden) return;
     const before = frames.get(camera).last;
     control.disabled = true;
+    control.setAttribute('aria-busy','true');
     view.flash('正在檢查畫面…');
     try {
-      const entry = await frames.request(camera, {force:true, eligible: () => control.isConnected && !document.hidden});
+      const [entry] = await Promise.all([
+        frames.request(camera, {force:true, eligible: () => control.isConnected && !document.hidden}),
+        new Promise(resolve => setTimeout(resolve,350))
+      ]);
       if (entry.last === before) view.flash(entry.error || '已是最新，依圖源間隔更新');
       else view.flash(entry.error || '畫面已檢查');
     } finally {
       control.disabled = Boolean(camera.unavailable);
+      control.removeAttribute('aria-busy');
     }
   }, '刷新 ' + cameras.get(id).name);
+  control.className = 'refresh-camera';
+  control.append(node('span','refresh-icon','↻'));
   control.disabled = Boolean(cameras.get(id).unavailable);
   return control;
 }
@@ -184,13 +208,14 @@ function refreshButton(id, view) {
 function openFull(scope, entry) {
   const id = entryCamera(entry);
   const slot = entrySlot(entry);
-  const camera = cameras.get(id);
-  if (!camera) return;
+  const source = cameras.get(id);
+  if (!source) return;
+  const camera = {...source,name:s.labels[zoomKey(scope,slot)] || source.name};
   fullLocation = {scope, id, slot};
   const images = listEntries(scope, s, cameras);
   $('full-name').textContent = camera.name;
   $('prev').disabled = $('next').disabled = images.length < 2;
-  fullView = makePicture(camera, scope, slot, s, deferSave, sync, stepFull);
+  fullView = makePicture(camera, scope, slot, s, deferSave, sync, stepFull, () => editCamera(cameras.get(id)));
   $('full-pic').replaceChildren(fullView.wrap);
   $('full-actions').replaceChildren(refreshButton(id, fullView), fullView.overviewButton);
   notify(id);
@@ -225,7 +250,7 @@ function orderGroup() {
     const slot = entrySlot(entry);
     const item = node('li');
     const row = node('div', 'row order-controls');
-    const name = cameras.get(id)?.name || id;
+    const name = s.labels[zoomKey(group,slot)] || cameras.get(id)?.name || id;
     const number = ids.slice(0, index + 1).filter(item => entryCamera(item) === id).length;
     const label = number > 1 ? name + ' · 副本 ' + number : name;
     const up = button('↑', () => move(index, index - 1), name + ' 上移');
@@ -243,7 +268,8 @@ function orderGroup() {
       const check = thumbnails.get(id)?.closest('.source')?.querySelector('input');
       if (check) check.checked = ids.some(item => entryCamera(item) === id);
     }, '移除 ' + label);
-    row.append(node('span', '', label), up, down, copy, remove);
+    const rename = button('命名', () => renameImage(group,entry), '為這張圖命名 ' + label);
+    row.append(node('span', '', label), up, down, copy, rename, remove);
     item.append(row);
     item.draggable = true;
     item.ondragstart = event => {
@@ -327,7 +353,9 @@ function drawCatalog() {
     const badge = sourceTag(camera);
     if (badge) tools.append(badge);
     tools.append(button('编辑', () => editCamera(camera), '编辑 ' + camera.name), button('删除', () => removeCamera(camera), '删除 ' + camera.name));
-    item.append(img, label, tools);
+    const diagnostic = node('small','catalog-status');
+    diagnostic.hidden = true;
+    item.append(img, label, diagnostic, tools);
     thumbnails.set(camera.id, img);
     observer.observe(img);
     return item;
@@ -345,10 +373,62 @@ function manage(group = s.tab) {
   $('interval').value = String(s.interval);
   $('worker').value = s.worker;
   $('worker-enabled').checked = s.workerEnabled;
-  $('worker').placeholder = defaultWorker ? '預設 ' + new URL(defaultWorker).hostname : 'https://…workers.dev/';
+  $('worker').placeholder = '留空使用網站預設';
+  drawArchive();
   orderGroup();
   drawCatalog();
 }
+
+function drawArchive() {
+  const links = [...cameras.values()].filter(camera => camera.archivedAt && https(camera.url));
+  $('archived-sources').hidden = links.length === 0;
+  $('archive-links').replaceChildren(...links.map(camera => {
+    const item = node('li');
+    const link = node('a','',camera.name);
+    link.href = camera.url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    item.append(link, ' · ' + camera.archivedAt);
+    return item;
+  }));
+}
+
+let renaming;
+function renameImage(scope,entry) {
+  const slot = entrySlot(entry);
+  const id = entryCamera(entry);
+  const source = cameras.get(id);
+  if (!source) return;
+  renaming = {key:zoomKey(scope,slot),source};
+  const field = $('rename-image-label');
+  field.value = s.labels[renaming.key] || '';
+  field.placeholder = source.name;
+  $('rename-image').showModal();
+}
+function commitName(label) {
+  if (!renaming) return;
+  const {key, source} = renaming;
+  if (label) s.labels[key] = label;
+  else delete s.labels[key];
+  save();
+  const card = cards.get(key);
+  const name = label || source.name;
+  if (card) {
+    card.name.textContent = name;
+    card.name.title = name;
+    card.nameButton.setAttribute('aria-label','為這張圖命名 ' + name);
+    card.view.wrap.setAttribute('aria-label', name + '，可缩放的画面');
+  }
+  if (fullView?.key === key) $('full-name').textContent = name;
+  if ($('settings').open) orderGroup();
+  $('rename-image').close();
+}
+$('rename-image-close').onclick = () => $('rename-image').close();
+$('rename-image-reset').onclick = () => commitName('');
+$('rename-image-form').onsubmit = event => {
+  event.preventDefault();
+  commitName($('rename-image-label').value.trim());
+};
 
 function cameraChanged(group) {
   ++viewRevision;
@@ -370,6 +450,7 @@ function removeCamera(camera) {
     for (const entry of entries.filter(item => entryCamera(item) === camera.id)) removeListEntry(s, group, entry);
   }
   delete s.zoom[zoomKey(ALL, camera.id)];
+  delete s.labels[zoomKey(ALL, camera.id)];
   cameraChanged($('group').value);
 }
 
@@ -474,6 +555,8 @@ function editCamera(camera) {
   $('url-field').hidden = Boolean(camera?.provider);
   roiFields.forEach((field, index) => { $('roi-' + field).value = camera?.roi?.[index] ?? ''; });
   $('editor-error').textContent = '';
+  $('ocr-diagnostic').textContent = camera && frames ? frameIssue(frames.get(camera))?.detail || '' : '';
+  $('camera-modified').checked = Boolean(camera?.useLastModified);
   $('roi-status').textContent = '';
   $('roi-fields').open = false;
   roiStage.hidden = true;
@@ -482,7 +565,7 @@ function editCamera(camera) {
   if (camera) loadRoi();
 }
 
-const saveRegions = profiles => put('ocr-regions', {key:'profiles', entries:[...profiles]}, 1);
+const saveRegions = profiles => put('ocr-regions', {key:'profiles', entries:[...profiles]}, 2);
 const shareFormat = 'checkpoint-view-ocr';
 
 function currentRegionJson() {
@@ -521,6 +604,7 @@ $('ocr-paste').onclick = async () => {
       return;
     }
     ocrProfiles = profiles;
+    privateSync?.schedule();
     const group = $('group').value;
     cameraChanged(group);
     for (const camera of cameras.values()) {
@@ -549,7 +633,8 @@ $('camera-form').onsubmit = async event => {
   const source = builtIn ? {...editing, name} : {id, name, url, proxy: $('camera-proxy').checked, minimumSeconds: Number($('camera-rate').value)};
   const key = roiSourceKey(source);
   const candidate = new Map(ocrProfiles);
-  if (area || editing?.roi || ocrProfiles.has(key)) candidate.set(key, area);
+  if ($('camera-modified').checked) candidate.set(key, {mode:'last-modified',roi:area});
+  else if (area || editing?.roi || editing?.useLastModified || ocrProfiles.has(key)) candidate.set(key, area);
   if (event.submitter) event.submitter.disabled = true;
   const persisted = await saveRegions(candidate);
   if (event.submitter) event.submitter.disabled = false;
@@ -558,6 +643,7 @@ $('camera-form').onsubmit = async event => {
     return;
   }
   ocrProfiles = candidate;
+  privateSync?.schedule();
   if (builtIn) s.overrides[id] = {...s.overrides[id], name};
   else s.custom[id] = source;
   if (builtIn) delete s.overrides[id].roi;
@@ -615,10 +701,10 @@ $('worker-enabled').onchange = () => {
 $('worker-form').onsubmit = event => {
   event.preventDefault();
   const value = $('worker').value.trim();
-  if (value && !https(value)) { $('notice').textContent = '请输入 HTTPS Worker 地址。'; return; }
+  if (value && !https(value)) { $('notice').textContent = '請輸入 HTTPS 圖片服務網址。'; return; }
   s.worker = https(value);
   save();
-  $('notice').textContent = s.worker ? 'Worker 地址已保存。' : defaultWorker ? '已恢复预设 Worker。' : '已切换为直接加载。';
+  $('notice').textContent = s.worker ? '自訂圖片服務已儲存。' : defaultWorker ? '已恢復網站預設圖片服務。' : '已切换为直接加载。';
   refresh(true);
 };
 $('export').onclick = () => {
@@ -645,6 +731,7 @@ $('file').onchange = async () => {
     for (const options of migrated) delete options.roi;
     saveSettings(imported);
     ocrProfiles = profiles;
+    privateSync?.schedule();
     Object.assign(s, imported);
     allowSave = true;
     cameraChanged(s.tab);
@@ -655,7 +742,8 @@ $('file').onchange = async () => {
     $('file').value = '';
   }
 };
-$('refresh').onclick = () => { void refresh(true); };
+$('refresh').replaceChildren(node('span','refresh-icon','↻'));
+$('refresh').onclick = () => { void manualRefresh(); };
 
 const pull = $('pull-refresh');
 const pullThreshold = 80;
@@ -663,6 +751,35 @@ let pullOrigin;
 let pullDistance = 0;
 let lockPull = false;
 let isPullingRefresh = false;
+let feedbackTimer;
+
+async function manualRefresh() {
+  if (isPullingRefresh || !frames || document.hidden) return;
+  const ids = activeIds(s,cameras).filter(id => !cameras.get(id).unavailable);
+  clearTimeout(feedbackTimer);
+  if (!ids.length) {
+    showPull('目前的清單沒有可更新的圖源');
+    feedbackTimer = setTimeout(() => { pull.hidden = true; }, 1400);
+    return;
+  }
+  const before = new Map(ids.map(id => [id,frames.get(cameras.get(id)).last]));
+  isPullingRefresh = true;
+  $('refresh').classList.add('refreshing');
+  $('refresh').setAttribute('aria-busy','true');
+  pull.setAttribute('aria-busy','true');
+  showPull('正在檢查目前畫面…');
+  try {
+    await Promise.all([refresh(true),new Promise(resolve => setTimeout(resolve,350))]);
+    const count = ids.filter(id => cameras.has(id) && frames.get(cameras.get(id)).last !== before.get(id)).length;
+    showPull(count ? '已檢查 ' + count + ' 路圖源' : '已是最新，依圖源間隔更新');
+  } finally {
+    isPullingRefresh = false;
+    $('refresh').classList.remove('refreshing');
+    $('refresh').removeAttribute('aria-busy');
+    pull.removeAttribute('aria-busy');
+    feedbackTimer = setTimeout(() => { pull.hidden = true; }, 1250);
+  }
+}
 
 function showPull(label, distance = pullThreshold) {
   pull.textContent = label;
@@ -683,6 +800,8 @@ document.addEventListener('touchstart', event => {
     resetPull();
     return;
   }
+  clearTimeout(feedbackTimer);
+  pull.hidden = true;
   const touch = event.touches[0];
   pullOrigin = {x: touch.clientX, y: touch.clientY};
 }, {passive:true});
@@ -708,15 +827,7 @@ document.addEventListener('touchend', async event => {
   if (event.touches.length) return;
   const run = pullDistance >= pullThreshold && pullOrigin && !lockPull;
   resetPull();
-  if (!run) return;
-  isPullingRefresh = true;
-  showPull('正在刷新目前畫面…');
-  try {
-    await refresh(true);
-  } finally {
-    isPullingRefresh = false;
-    pull.hidden = true;
-  }
+  if (run) void manualRefresh();
 }, {passive:true});
 document.addEventListener('touchcancel', resetPull, {passive:true});
 
@@ -744,6 +855,29 @@ async function start() {
   render();
   if ($('settings').open) manage();
   refresh();
+  const pairing = (await savedPairing)?.value;
+  if (defaultWorker) {
+    privateSync = connectBackup({
+      endpoint:defaultWorker, saved:pairing,
+      getProfiles:() => ocrProfiles,
+      applyProfiles:async profiles => {
+        if (!await saveRegions(profiles)) throw Error('無法儲存下載的 OCR 設定。');
+        const before = cameras;
+        ocrProfiles = profiles;
+        cameras = catalog(defaults, s, ocrProfiles);
+        for (const camera of cameras.values()) {
+          const previous = before.get(camera.id);
+          if (camera.useLastModified !== previous?.useLastModified || JSON.stringify(camera.roi) !== JSON.stringify(previous?.roi)) frames.updatedCamera(camera);
+        }
+      },
+      storeLink:value => put('ocr-regions',{key:'pairing',value},2),
+      status:text => { $('private-status').textContent = text; }
+    });
+    updatePrivatePanel();
+    if (privateSync.enabled()) void privateSync.sync();
+  } else {
+    $('private-sync').hidden = true;
+  }
 }
 void start();
 setInterval(() => {
@@ -755,8 +889,69 @@ setInterval(() => { if (s.interval) refresh(); }, 1000);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
   if (s.interval) refresh();
+  if (Date.now() - lastCloudCheck > 60000 && privateSync?.enabled()) { lastCloudCheck = Date.now(); void privateSync.sync(); }
   if ($('settings').open) drawCatalog();
 });
+addEventListener('online', () => { if (privateSync?.enabled()) void privateSync.sync(); });
+
+const privateButtons = ['private-create','private-restore','private-now','private-show','private-copy','private-unlink','private-delete'];
+function updatePrivatePanel() {
+  const paired = privateSync?.enabled() || false;
+  $('private-paired').hidden = !paired;
+  $('private-unpaired').hidden = paired;
+  if (!paired) {
+    $('private-recovery').hidden = true;
+    $('private-pairing-output').value = '';
+  }
+}
+async function privateAction(action) {
+  if (!privateSync) return;
+  privateButtons.forEach(id => { $(id).disabled = true; });
+  try {
+    await action(privateSync);
+  } catch (err) {
+    $('private-status').textContent = err instanceof TypeError || err.name === 'TimeoutError' ? '私人備份暫時無法連線。' : err.message;
+  } finally {
+    updatePrivatePanel();
+    privateButtons.forEach(id => { $(id).disabled = false; });
+  }
+}
+$('private-create').onclick = () => privateAction(sync => sync.create());
+$('private-join').onsubmit = event => {
+  event.preventDefault();
+  void privateAction(async sync => {
+    const field = $('private-code');
+    await sync.join(field.value.trim());
+    field.value = '';
+  });
+};
+$('private-now').onclick = () => privateAction(sync => sync.sync());
+$('private-unlink').onclick = () => privateAction(sync => sync.unlink());
+$('private-delete').onclick = () => {
+  if (confirm('刪除所有已配對裝置共用的雲端 OCR 備份？各裝置本機設定會保留。')) void privateAction(sync => sync.deleteBackup());
+};
+$('private-show').onclick = () => {
+  const field = $('private-pairing-output');
+  const area = $('private-recovery');
+  area.hidden = !area.hidden;
+  field.value = area.hidden ? '' : privateSync?.code() || '';
+};
+$('private-copy').onclick = async () => {
+  if (!privateSync?.enabled()) return;
+  try {
+    await navigator.clipboard.writeText(privateSync.code());
+    $('private-status').textContent = '配對碼已複製，請妥善保管。';
+  } catch {
+    $('private-recovery').hidden = false;
+    $('private-pairing-output').value = privateSync.code();
+    $('private-pairing-output').select();
+  }
+};
+$('settings').addEventListener('close',() => {
+  $('private-recovery').hidden = true;
+  $('private-pairing-output').value = '';
+});
+
 if ('serviceWorker' in navigator) {
   let controlled = Boolean(navigator.serviceWorker.controller);
   navigator.serviceWorker.addEventListener('controllerchange', () => {
