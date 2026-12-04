@@ -147,7 +147,8 @@ function render() {
         nameButton.append(name);
         info.append(nameButton);
         if (badge) info.append(badge);
-        info.append(refreshButton(id, view), view.overviewButton, button('1×', view.reset, '重置缩放'), button('⛶', () => openFull(scope, entry), '全屏预览'));
+        view.wrap.prepend(refreshButton(id, view));
+        info.append(view.editButton, view.cancelButton, view.resetButton, button('⛶', () => openFull(scope, entry), '全屏预览'));
         article.append(view.wrap, info);
         card = {id, article, view, revision: viewRevision, name, nameButton};
         cards.set(key, card);
@@ -215,9 +216,10 @@ function openFull(scope, entry) {
   const images = listEntries(scope, s, cameras);
   $('full-name').textContent = camera.name;
   $('prev').disabled = $('next').disabled = images.length < 2;
-  fullView = makePicture(camera, scope, slot, s, deferSave, sync, stepFull, () => editCamera(cameras.get(id)));
+  fullView = makePicture(camera, scope, slot, s, deferSave, sync, stepFull, () => editCamera(cameras.get(id)), {free: true});
+  fullView.wrap.prepend(refreshButton(id, fullView));
   $('full-pic').replaceChildren(fullView.wrap);
-  $('full-actions').replaceChildren(refreshButton(id, fullView), fullView.overviewButton);
+  $('full-actions').replaceChildren(fullView.resetButton);
   notify(id);
   if (!$('full').open) $('full').showModal();
 }
@@ -694,6 +696,32 @@ $('worker-form').onsubmit = event => {
   refresh(true);
 };
 const settingsJson = () => JSON.stringify({...s, ocrProfiles:[...ocrProfiles]}, null, 2);
+// A share carries the layout (lists, copies, names, zoom, sources, OCR regions) but not this device's
+// image service, theme or refresh interval; the receiver keeps their own.
+const shareFields = ['schema', 'groups', 'selectedLists', 'tab', 'cols', 'labels', 'zoom', 'custom', 'overrides', 'deleted'];
+const deviceFields = ['worker', 'workerEnabled', 'theme', 'interval'];
+const shareJson = () => JSON.stringify({...Object.fromEntries(shareFields.map(field => [field, s[field]])), ocrProfiles:[...ocrProfiles]});
+
+async function encodeShare(text) {
+  const stream = new Blob([new TextEncoder().encode(text)]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+  const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function decodeShare(code) {
+  const binary = atob(code.replace(/-/g, '+').replace(/_/g, '/'));
+  const stream = new Blob([Uint8Array.from(binary, char => char.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return await new Response(stream).text();
+}
+
+// The import box takes plain JSON, a full share link, or just the share code.
+async function transferText(value) {
+  const text = value.trim();
+  const code = text.match(/(?:#|^)share=([A-Za-z0-9_-]+)/)?.[1] || (/^[A-Za-z0-9_-]{24,}$/.test(text) ? text : '');
+  return code ? await decodeShare(code) : text;
+}
 const transfer = $('settings-transfer');
 const transferJson = $('transfer-json');
 const transferStatus = $('transfer-status');
@@ -730,6 +758,29 @@ $('export-copy').onclick = async () => {
   }
 };
 
+$('export-share').onclick = async () => {
+  let value;
+  try {
+    const link = new URL(location.pathname, location.origin);
+    link.hash = 'share=' + await encodeShare(shareJson());
+    value = link.href;
+  } catch {
+    transferStatus.textContent = '這個瀏覽器無法建立分享連結，請改用「複製到剪貼簿」分享 JSON。';
+    return;
+  }
+  const note = value.length > 6000 ? ' 連結較長，部分聊天 App 可能截斷，必要時改用「複製到剪貼簿」貼 JSON。' : '';
+  try {
+    await navigator.clipboard.writeText(value);
+    transferStatus.textContent = '分享連結已複製（' + value.length + ' 字元）。對方打開後確認即可套用清單、副本、命名和縮放。' + note;
+  } catch {
+    $('transfer-json-label').hidden = false;
+    transferJson.value = value;
+    transferJson.focus();
+    transferJson.select();
+    transferStatus.textContent = '無法直接存取剪貼簿。已選取分享連結，可手動複製。' + note;
+  }
+};
+
 $('export-file').onclick = () => {
   const url = URL.createObjectURL(new Blob([settingsJson()], {type:'application/json'}));
   const link = node('a');
@@ -761,12 +812,14 @@ async function importSettings(value) {
   if (importingSettings) return;
   importingSettings = true;
   try {
-    const json = JSON.parse(value);
+    const json = JSON.parse(await transferText(value));
     const imported = normalize(json);
+    const shared = !Object.hasOwn(json, 'worker');
+    if (shared) for (const field of deviceFields) imported[field] = s[field];
     const profiles = Array.isArray(json.ocrProfiles) ? parseRegions(json.ocrProfiles) : new Map(ocrProfiles);
     if (Array.isArray(json.ocrProfiles) && profiles.size !== json.ocrProfiles.length) throw Error('Invalid OCR settings');
     const migrated = legacyRegions(defaults, imported, profiles);
-    if (!confirm('用匯入的資料取代目前設定？')) return;
+    if (!confirm(shared ? '用分享的清單、副本、命名和縮放取代目前設定？\n圖片服務、主題和刷新間隔會保留這台裝置的設定。' : '用匯入的資料取代目前設定？')) return;
     if (!await saveRegions(profiles)) throw Error('OCR storage unavailable');
     for (const options of migrated) delete options.roi;
     try {
@@ -783,7 +836,7 @@ async function importSettings(value) {
     transfer.close();
     $('notice').textContent = '設定已匯入。';
   } catch {
-    transferStatus.textContent = '無法匯入設定。請檢查 JSON 格式及瀏覽器儲存權限。';
+    transferStatus.textContent = '無法匯入設定。請檢查 JSON、分享連結是否完整，以及瀏覽器儲存權限。';
   } finally {
     importingSettings = false;
   }
@@ -856,7 +909,7 @@ function resetPull() {
 
 document.addEventListener('touchstart', event => {
   if (scrollY > 1 || isPullingRefresh || event.touches.length !== 1 ||
-    event.target.closest('dialog, button, input, select, nav, .zoom-overview')) {
+    event.target.closest('dialog, button, input, select, nav, .pic[data-editing=true]')) {
     resetPull();
     return;
   }
@@ -915,6 +968,14 @@ async function start() {
   render();
   if ($('settings').open) manage();
   refresh();
+  if (location.hash.startsWith('#share=')) {
+    // Opening a share link only pre-fills the import box; nothing changes until the user confirms.
+    const link = location.href;
+    history.replaceState(null, '', location.pathname + location.search);
+    openTransfer(true);
+    transferJson.value = link;
+    transferStatus.textContent = '已讀取分享連結。按「套用貼上的設定」確認後才會取代目前的清單。';
+  }
   const pairing = (await savedPairing)?.value;
   if (defaultWorker) {
     privateSync = connectBackup({

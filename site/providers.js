@@ -32,9 +32,11 @@ export async function checkedFetch(url, options = {}, timeout = 12000) {
 // Adapters can share a single catalog response and supply a stable image revision.
 const adapters = {
   lta: {
-    parse: value => (value.items?.[0]?.cameras || []).map(camera => [
-      String(camera.camera_id), {url: camera.image}
-    ])
+    // LTA images carry no burned-in clock; the feed's per-camera timestamp is the capture time.
+    parse: value => (value.items?.[0]?.cameras || []).map(camera => {
+      const stamp = Date.parse(camera.timestamp);
+      return [String(camera.camera_id), {url: camera.image, stamp: Number.isFinite(stamp) ? stamp : null}];
+    })
   }
 };
 

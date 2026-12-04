@@ -33,7 +33,7 @@ export function frameIssue(frame) {
   return {label:error,detail:'辨識程式暫時無法執行，畫面仍可查看。'};
 }
 
-export function makePicture(camera, tab, slot, settings, persist, sync, swipe, openOcr) {
+export function makePicture(camera, tab, slot, settings, persist, sync, swipe, openOcr, {free = false} = {}) {
   const wrap = node('div', 'pic');
   const img = new Image();
   img.alt = camera.name;
@@ -46,17 +46,7 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
   const notice = node('span', 'image-notice');
   notice.setAttribute('role', 'status');
   notice.hidden = true;
-  const overview = node('div', 'zoom-overview');
-  overview.hidden = true;
-  overview.tabIndex = 0;
-  overview.setAttribute('role', 'group');
-  overview.setAttribute('aria-label', '預覽框，可拖曳或用方向鍵移動');
-  const mapImage = new Image();
-  mapImage.alt = '';
-  mapImage.draggable = false;
-  const region = node('span', 'zoom-region');
-  overview.append(mapImage, region);
-  wrap.append(img, age, error, overview, notice);
+  wrap.append(img, age, error, notice);
   const key = zoomKey(tab, slot);
   const read = () => settings.zoom[key] || {z: 1, x: 0, y: 0, last: {z: 2, x: 0, y: 0}};
   let entry;
@@ -64,29 +54,51 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
   let firstPoint;
   let multiple;
   let painted;
-  let showOverview = false;
-  let mapPointer;
-  let mapOffset = {x: 0, y: 0};
   let noticeTimer;
-  const overviewButton = button('預覽', () => { showOverview = !showOverview; paint(); }, '切換預覽框');
+  // Outside edit mode the photo ignores gestures, so a finger on it scrolls the page.
+  // Fullscreen is a modal with nothing to scroll, so it stays directly adjustable.
+  let editing = false;
+  let snapshot;
+  const interactive = () => free || editing;
+  const editButton = button('✎', () => (editing ? finishEdit() : startEdit()), '調整縮放和位置');
+  const cancelButton = button('取消', () => cancelEdit(), '放棄這次調整');
+  cancelButton.hidden = true;
+  const resetButton = button('1×', () => set({z: 1}, true), '重置缩放');
   const pointers = new Map();
 
   function paint() {
     const {z, x, y} = read();
     img.style.transform = 'translate(' + x * 100 + '%,' + y * 100 + '%) scale(' + z + ')';
     wrap.dataset.zoomed = String(z > 1);
-    overviewButton.disabled = z === 1;
-    overviewButton.setAttribute('aria-pressed', String(z > 1 && showOverview));
-    overview.hidden = !showOverview || z === 1 || !entry?.src;
-    if (!overview.hidden) {
-      if (mapImage.getAttribute('src') !== entry.src) mapImage.src = entry.src;
-      const width = 100 / z;
-      Object.assign(region.style, {
-        width: width + '%', height: width + '%',
-        left: ((.5 - x / z) * 100 - width / 2) + '%',
-        top: ((.5 - y / z) * 100 - width / 2) + '%'
-      });
-    }
+    wrap.dataset.editing = String(editing);
+    resetButton.hidden = z === 1;
+    cancelButton.hidden = !editing;
+    editButton.textContent = editing ? '儲存' : '✎';
+    editButton.title = editing ? '儲存這次調整' : '調整縮放和位置';
+    editButton.setAttribute('aria-label', editButton.title);
+    editButton.setAttribute('aria-pressed', String(editing));
+  }
+
+  function startEdit() {
+    snapshot = settings.zoom[key] ? structuredClone(settings.zoom[key]) : null;
+    editing = true;
+    paint();
+    flash('拖曳移動，雙指或滾輪縮放');
+  }
+
+  function finishEdit() {
+    editing = false;
+    snapshot = undefined;
+    pointers.clear();
+    paint();
+    persist();
+  }
+
+  function cancelEdit() {
+    if (snapshot) settings.zoom[key] = snapshot;
+    else delete settings.zoom[key];
+    finishEdit();
+    sync(camera.id, key);
   }
 
   function set(next, preserve = false) {
@@ -102,44 +114,6 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
     const value = read();
     set(value.z > 1 ? {z: 1} : value.last?.z > 1 ? value.last : {z: 2}, true);
   }
-
-  function mapPoint(event) {
-    const rect = overview.getBoundingClientRect();
-    return {x: (event.clientX - rect.left) / rect.width, y: (event.clientY - rect.top) / rect.height};
-  }
-
-  function moveMap(point) {
-    const {z} = read();
-    set({z, x: (.5 - point.x + mapOffset.x) * z, y: (.5 - point.y + mapOffset.y) * z});
-  }
-
-  overview.onpointerdown = event => {
-    if (event.button !== 0 || mapPointer != null) return;
-    event.stopPropagation();
-    event.preventDefault();
-    mapPointer = event.pointerId;
-    overview.setPointerCapture(event.pointerId);
-    const point = mapPoint(event);
-    const {x, y, z} = read();
-    const offset = {x: point.x - (.5 - x / z), y: point.y - (.5 - y / z)};
-    mapOffset = Math.abs(offset.x) <= .5 / z && Math.abs(offset.y) <= .5 / z ? offset : {x: 0, y: 0};
-    moveMap(point);
-  };
-  overview.onpointermove = event => {
-    if (event.pointerId === mapPointer) moveMap(mapPoint(event));
-  };
-  overview.onpointerup = overview.onpointercancel = overview.onlostpointercapture = () => { mapPointer = null; };
-  for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel', 'dblclick']) {
-    overview.addEventListener(type, event => event.stopPropagation());
-  }
-  overview.onkeydown = event => {
-    const offset = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]}[event.key];
-    if (!offset) return;
-    event.preventDefault();
-    event.stopPropagation();
-    const {z, x, y} = read();
-    set({z, x: x - offset[0] * .08, y: y - offset[1] * .08});
-  };
 
   function flash(message) {
     clearTimeout(noticeTimer);
@@ -169,7 +143,7 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
   }
 
   wrap.onpointerdown = event => {
-    if (event.target.closest('button') || event.pointerType === 'touch' || event.button !== 0 || pointers.size >= 2) return;
+    if (!interactive() || event.target.closest('button') || event.pointerType === 'touch' || event.button !== 0 || pointers.size >= 2) return;
     const point = {x: event.clientX, y: event.clientY};
     if (!pointers.size) {
       firstPoint = point;
@@ -191,16 +165,11 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
     if (!pointers.delete(event.pointerId) || pointers.size || multiple) return;
     const dx = event.clientX - firstPoint.x;
     const dy = event.clientY - firstPoint.y;
-    if (swipe && read().z === 1 && Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.4) {
-      swipe(dx < 0 ? 1 : -1);
-      return;
-    }
-
+    if (swipe && read().z === 1 && Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.4) swipe(dx < 0 ? 1 : -1);
   };
   wrap.onpointercancel = wrap.onlostpointercapture = event => pointers.delete(event.pointerId);
   let touchStart;
   let previousTouch;
-  let touchDirection;
   let multiTouch = false;
 
   function touchMetric(touches) {
@@ -213,11 +182,10 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
   }
 
   wrap.addEventListener('touchstart', event => {
-    if (event.target.closest('button')) return;
+    if (!interactive() || event.target.closest('button')) return;
     const next = touchMetric(event.touches);
     if (!touchStart) {
       touchStart = next;
-      touchDirection = '';
       multiTouch = false;
     }
     multiTouch ||= event.touches.length > 1;
@@ -225,18 +193,16 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
   }, {passive: true});
 
   wrap.addEventListener('touchmove', event => {
+    if (!interactive()) return;
     const next = touchMetric(event.touches);
     if (!touchStart || !previousTouch || !next) return;
     if (next.distance && previousTouch.distance) {
       if (event.cancelable) event.preventDefault();
       zoomAt(read().z * next.distance / previousTouch.distance, previousTouch, next);
-    } else if (!multiTouch) {
-      const dx = next.x - touchStart.x;
-      const dy = next.y - touchStart.y;
-      if (!touchDirection && Math.hypot(dx, dy) > 6) touchDirection = Math.abs(dx) > Math.abs(dy) * 1.2 ? 'x' : 'y';
-      if (read().z > 1 && (swipe || touchDirection === 'x')) {
-        zoomAt(read().z, previousTouch, swipe ? next : {...next, y: previousTouch.y});
-      }
+    } else if (!multiTouch && read().z > 1) {
+      // In edit mode one finger moves the photo in every direction instead of scrolling the page.
+      if (event.cancelable) event.preventDefault();
+      zoomAt(read().z, previousTouch, next);
     }
     previousTouch = next;
   }, {passive: false});
@@ -265,21 +231,31 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
 
   wrap.addEventListener('touchcancel', () => { touchStart = previousTouch = lastTap = null; }, {passive: true});
   wrap.addEventListener('wheel', event => {
+    if (!interactive()) return;
     event.preventDefault();
     zoomAt(read().z * (event.deltaY < 0 ? 1.15 : 1 / 1.15), {x: event.clientX, y: event.clientY});
   }, {passive: false});
   wrap.ondblclick = event => {
-    if (event.sourceCapabilities?.firesTouchEvents) return;
+    if (!interactive() || event.sourceCapabilities?.firesTouchEvents) return;
     toggle();
   };
   wrap.tabIndex = 0;
   wrap.setAttribute('aria-label', camera.name + '，可缩放的画面');
   wrap.onkeydown = event => {
-    if (!['+', '=', '-', '0'].includes(event.key)) return;
+    if (editing && (event.key === 'Enter' || event.key === 'Escape')) {
+      event.preventDefault();
+      if (event.key === 'Enter') finishEdit();
+      else cancelEdit();
+      return;
+    }
+    if (!interactive() || !['+', '=', '-', '0', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
     event.preventDefault();
     const bounds = wrap.getBoundingClientRect();
-    if (event.key === '0') set({z: 1}, true);
-    else zoomAt(read().z * (event.key === '-' ? 1 / 1.2 : 1.2), {x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2});
+    const v = read();
+    const step = {ArrowLeft: [.08, 0], ArrowRight: [-.08, 0], ArrowUp: [0, .08], ArrowDown: [0, -.08]}[event.key];
+    if (step) set({z: v.z, x: v.x + step[0], y: v.y + step[1]});
+    else if (event.key === '0') set({z: 1}, true);
+    else zoomAt(v.z * (event.key === '-' ? 1 / 1.2 : 1.2), {x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2});
   };
 
   function tick() {
@@ -289,6 +265,7 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
     age.classList.toggle('can-edit', interactive);
     age.tabIndex = interactive ? 0 : -1;
     age.dataset.level = '';
+    age.dataset.issue = String(Boolean(issue));
     if (mode) {
       const stamp = entry?.lastModified;
       if (stamp != null) {
@@ -328,6 +305,7 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
   }
 
   paint();
-  return {wrap, key, update, tick, paint, flash, overviewButton, reset: () => set({z: 1}, true)};
+  return {wrap, key, update, tick, paint, flash, editButton, cancelButton, resetButton, reset: () => set({z: 1}, true),
+    editing: () => editing};
 }
 

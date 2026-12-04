@@ -21,8 +21,9 @@ nav{display:flex;gap:6px;overflow:auto;padding:2px 2px 4px}
 nav button{max-width:65vw;overflow:hidden;text-overflow:ellipsis;min-height:34px}
 main{padding:7px max(7px,env(safe-area-inset-right)) 14px max(7px,env(safe-area-inset-left));display:grid;gap:7px;grid-template-columns:repeat(var(--cols,1),minmax(0,1fr))}
 article{background:var(--surface);border:1px solid var(--line);border-radius:8px;overflow:hidden;min-width:0}
-.pic{aspect-ratio:16/9;background:var(--well);overflow:hidden;position:relative;touch-action:pan-y;cursor:zoom-in;user-select:none}
-.pic[data-zoomed=true],#full .pic{cursor:grab}
+.pic{aspect-ratio:16/9;background:var(--well);overflow:hidden;position:relative;touch-action:pan-y;user-select:none}
+.pic[data-editing=true]{touch-action:none;cursor:grab;outline:2px solid var(--active);outline-offset:-2px}
+#full .pic{cursor:grab}
 .pic img{display:block;width:100%;height:100%;object-fit:contain;transform-origin:center;pointer-events:none;color:#fff}
 .pic img:not([src]){visibility:hidden}
 .info{min-height:39px;padding:2px 4px 2px 7px;display:flex;gap:4px;align-items:center}
@@ -87,9 +88,10 @@ a{color:var(--link)}
 
 html{overscroll-behavior-y:none}
 #pull-refresh{position:fixed;z-index:3;left:50%;top:0;transform:translate(-50%,var(--pull-offset,56px));pointer-events:none;padding:6px 11px;border-radius:18px;background:var(--active);color:var(--on-active);box-shadow:0 2px 9px #0004;white-space:nowrap;font-size:13px}
-.zoom-overview{position:absolute;left:5px;bottom:5px;z-index:2;width:min(63%,170px);aspect-ratio:16/9;background:var(--well);border:1px solid #eee;border-radius:4px;touch-action:none;cursor:grab;overflow:hidden}
-.zoom-overview:active{cursor:grabbing}
-.zoom-region{position:absolute;pointer-events:none;border:2px solid #fafafa;box-shadow:0 0 0 100px #0006,inset 0 0 0 1px #1118}
+.pic .refresh-camera{position:absolute;left:4px;top:4px;z-index:2;min-height:30px;min-width:30px;padding:0 6px;border:0;border-radius:4px;background:#333d45cc;color:#fff;font-size:15px;line-height:1}
+.pic .refresh-camera:disabled{opacity:.5}
+.age[data-issue=true]{opacity:.45}
+.age[data-issue=true]:hover,.age[data-issue=true]:focus-visible{opacity:1}
 .image-notice{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2;max-width:90%;padding:4px 7px;border-radius:5px;background:#17212bee;color:#fff;font-size:12px;text-align:center;pointer-events:none}
 .info{flex-wrap:wrap}
 .info b{flex:1 1 72px}

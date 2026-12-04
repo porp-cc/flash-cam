@@ -108,6 +108,13 @@ export function frameStore(providers, getSettings, onChange) {
   }
 
   async function identify(camera, entry) {
+    if (camera.provider) {
+      // Feed-backed sources report their own capture time, so OCR would only waste the shared queue.
+      entry.stamp = entry.sourceStamp ?? null;
+      entry.ocrError = '';
+      onChange(camera.id);
+      return;
+    }
     if (camera.useLastModified || !entry.blob) return;
     const region = roiKey(camera);
     if (entry.checkedRoi === entry.hash + region) return;
@@ -191,13 +198,14 @@ export function frameStore(providers, getSettings, onChange) {
     if (now < entry.retry || (entry.last && now - entry.last < interval * 1000) || (!task.live && entry.src)) return;
     entry.last = now;
     try {
-      const {url} = await resolveSource(camera);
+      const {url, stamp: sourceStamp = null} = await resolveSource(camera);
       if (!task.eligible.some(check => check())) {
         entry.last = 0;
         return;
       }
+      entry.sourceStamp = sourceStamp;
       if (camera.provider && entry.src && entry.url === url && entry.lastRoute === route) {
-        if (entry.ocrRetry < now) void identify(camera, entry);
+        void identify(camera, entry);
         return;
       }
       let fetchUrl = url;
