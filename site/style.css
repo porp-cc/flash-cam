@@ -28,7 +28,6 @@ nav button{max-width:65vw;overflow:hidden;text-overflow:ellipsis;min-width:var(-
 main{padding:7px max(7px,env(safe-area-inset-right)) 14px max(7px,env(safe-area-inset-left));display:grid;gap:7px;grid-template-columns:repeat(var(--cols,1),minmax(0,1fr))}
 article{background:var(--surface);border:1px solid var(--line);border-radius:8px;overflow:hidden;min-width:0}
 .pic{aspect-ratio:16/9;background:var(--well);overflow:hidden;position:relative;touch-action:pan-y;user-select:none}
-.pic[data-editing=true]{touch-action:none;cursor:grab;outline:2px solid var(--active);outline-offset:-2px}
 #full .pic{cursor:grab}
 .pic img{display:block;width:100%;height:100%;object-fit:contain;transform-origin:center;pointer-events:none;color:#fff}
 .pic img:not([src]){visibility:hidden}
@@ -81,7 +80,9 @@ a{color:var(--link)}
 .source .source-tag{padding:1px 5px}
 .source .row{flex-wrap:wrap}
 .order-controls{flex-wrap:wrap}
-#order .order-controls span{min-width:7em}
+/* Name on its own line, then one row of icon buttons. */
+#order .order-controls{gap:4px}
+#order .order-controls>span{flex:1 1 100%}
 .roi-help{margin:0 0 8px;color:var(--muted);font-size:13px}
 .roi-stage{position:relative;margin:8px auto;width:fit-content;max-width:100%;touch-action:none;cursor:crosshair;user-select:none}
 .roi-stage img{display:block;max-width:100%;max-height:min(45dvh,360px);height:auto;width:auto;pointer-events:none;border-radius:5px}

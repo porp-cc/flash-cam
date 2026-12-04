@@ -138,21 +138,19 @@ function render() {
         const camera = {...source, name:s.labels[key] || source.name};
         const article = node('article');
         const info = node('div', 'info');
-        const name = node('b', '', camera.name);
+        const name = node('b', 'card-name', camera.name);
         name.title = camera.name;
         const view = makePicture(camera, scope, slot, s, deferSave, sync, null, () => editCamera(cameras.get(id)));
         const badge = sourceTag(camera);
-        const nameButton = button('', () => renameImage(scope, entry), '為這張圖命名 ' + camera.name);
-        nameButton.className = 'card-name';
-        nameButton.append(name);
-        info.append(nameButton);
+        info.append(name);
         if (badge) info.append(badge);
         view.wrap.prepend(refreshButton(id, view));
         const fullButton = button('⛶', () => openFull(scope, entry), '全屏预览');
         fullButton.classList.add('icon');
-        info.append(view.editButton, view.cancelButton, view.resetButton, fullButton);
+        // The main page is for watching; zoom, names and copies are adjusted from Settings.
+        info.append(fullButton);
         article.append(view.wrap, info);
-        card = {id, article, view, revision: viewRevision, name, nameButton};
+        card = {id, article, view, revision: viewRevision, name};
         cards.set(key, card);
         if (frames) view.update(frames.get(camera));
       }
@@ -222,6 +220,7 @@ function openFull(scope, entry) {
   fullView.wrap.prepend(refreshButton(id, fullView));
   $('full-pic').replaceChildren(fullView.wrap);
   $('full-actions').replaceChildren(fullView.resetButton);
+  void frames?.request(source, {eligible: () => $('full').open && fullLocation?.slot === slot});
   notify(id);
   if (!$('full').open) $('full').showModal();
 }
@@ -258,23 +257,23 @@ function orderGroup() {
     const label = number > 1 ? name + ' · 副本 ' + number : name;
     const up = button('↑', () => move(index, index - 1), name + ' 上移');
     const down = button('↓', () => move(index, index + 1), name + ' 下移');
-    up.classList.add('icon');
-    down.classList.add('icon');
     up.disabled = index === 0;
     down.disabled = index === ids.length - 1;
-    const copy = button('加副本', () => {
+    const adjust = button('⤢', () => openFull(group, entry), '調整畫面 ' + label);
+    const copy = button('⧉', () => {
       ids.splice(index + 1, 0, {id, slot: 'copy:' + crypto.randomUUID()});
       updateOrder();
     }, '加副本 ' + label);
     copy.disabled = !cameras.has(id) || Boolean(cameras.get(id).unavailable);
-    const remove = button('移除', () => {
+    const remove = button('✕', () => {
       removeListEntry(s, group, entry);
       updateOrder();
       const check = thumbnails.get(id)?.closest('.source')?.querySelector('input');
       if (check) check.checked = ids.some(item => entryCamera(item) === id);
     }, '移除 ' + label);
-    const rename = button('命名', () => renameImage(group,entry), '為這張圖命名 ' + label);
-    row.append(node('span', '', label), up, down, copy, rename, remove);
+    const rename = button('✎', () => renameImage(group,entry), '為這張圖命名 ' + label);
+    for (const control of [up, down, adjust, copy, rename, remove]) control.classList.add('icon');
+    row.append(node('span', '', label), up, down, adjust, copy, rename, remove);
     item.append(row);
     item.draggable = true;
     item.ondragstart = event => {
@@ -357,7 +356,11 @@ function drawCatalog() {
     const tools = node('div', 'row');
     const badge = sourceTag(camera);
     if (badge) tools.append(badge);
-    tools.append(button('编辑', () => editCamera(camera), '编辑 ' + camera.name), button('删除', () => removeCamera(camera), '删除 ' + camera.name));
+    const edit = button('✎', () => editCamera(camera), '编辑 ' + camera.name);
+    const remove = button('✕', () => removeCamera(camera), '删除 ' + camera.name);
+    edit.classList.add('icon');
+    remove.classList.add('icon');
+    tools.append(edit, remove);
     const diagnostic = node('small','catalog-status');
     diagnostic.hidden = true;
     item.append(img, label, diagnostic, tools);
@@ -406,7 +409,6 @@ function commitName(label) {
   if (card) {
     card.name.textContent = name;
     card.name.title = name;
-    card.nameButton.setAttribute('aria-label','為這張圖命名 ' + name);
     card.view.wrap.setAttribute('aria-label', name + '，可缩放的画面');
   }
   if (fullView?.key === key) $('full-name').textContent = name;
@@ -912,7 +914,7 @@ function resetPull() {
 
 document.addEventListener('touchstart', event => {
   if (scrollY > 1 || isPullingRefresh || event.touches.length !== 1 ||
-    event.target.closest('dialog, button, input, select, nav, .pic[data-editing=true]')) {
+    event.target.closest('dialog, button, input, select, nav')) {
     resetPull();
     return;
   }
