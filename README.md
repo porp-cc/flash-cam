@@ -1,6 +1,6 @@
 # Checkpoint View
 
-轻量关卡 CCTV 网页，基于原始 `checkpoint-v3.html` 重构。默认建立空的「去」「回」清单。在「设置」中选择真实摄像头，之后打开网页即恢复上次清单及画面。应用无需登录。
+轻量关卡 CCTV 网页，基于原始 `checkpoint-v3.html` 重构。「全部」直接显示可用图源。默认建立空的「去」「回」清单，可在设置管理并同时显示多个清单。排序区可复制摄像头，每个副本独立保存缩放。标记 cp 为 Checkpoint（LTA），btj 为 Beat the Jam。应用无需登录。
 
 ## 本地预览和验收
 
@@ -17,8 +17,8 @@ npm test
 
 - `site/` 是实际部署目录。摄像头目录见 `site/cameras.json`，刷新和缓存见 `frames.js`、`db.js`、`sw.js`。
 - `providers.js` 负责解析动态图源。增加接口时，在 `cameras.json` 添加 provider 与摄像头 ID，并按需要增加返回 HTTPS 图片地址的适配器。LTA API 按该图源建议设置 60 秒下限。自定义图源可在设置中调整刷新下限。
-- `ocr.js` 把浏览器能读取的原图交给 Tesseract.js 后台 Worker。摄像头的 ROI 使用原图百分比。识别结果以图片 SHA-256 和 ROI 为键缓存。应用的缩放不改变识别结果。
-- `worker/` 是独立的 Cloudflare Workers 服务。GitHub Pages 安装应用时可留空 Worker 地址。
+- `ocr.js` 把浏览器能读取的原图交给 Tesseract.js 后台 Worker。摄像头的 ROI 可直接在原图框选，或手动微调百分比。识别结果以图片 SHA-256 和 ROI 为键缓存。应用的缩放不改变识别结果。
+- `worker/` 是独立的 Cloudflare Workers 服务。正式站预设使用 Worker 读取 LTA 图片。可在设置中替换 Worker 地址，清空后恢复预设。
 - `.github/workflows/pages.yml` 在 `main` 提交后跑测试并发布 `site/`。GitHub 仓库需启用 **Settings → Pages → Source → GitHub Actions**。提交版本前同步 `package.json`、`site/sw.js`、`CHANGELOG.md`，并打对应 Git 标签。
 
 ## 图源现况
@@ -29,7 +29,9 @@ Beat the Jam 以浏览器直接加载，Worker 的默认允许清单仅有 LTA �
 
 LTA Traffic Images 由新加坡 Land Transport Authority 提供，依据 [数据集说明与开放数据许可](https://data.gov.sg/datasets/d_6cdb6b405b25aaaacbaf7689bcc6fae0/view) 使用。
 
-## 部署可选 Cloudflare Worker
+## Cloudflare Worker
+
+正式站默认使用 [Checkpoint View 图片 Worker](https://checkpoint-view-images.keemaggie0505.workers.dev/)。部署自己的实例时可使用以下步骤。
 
 1. 进入 `worker`，安装最新版 Wrangler 并登录有 Workers 权限的 Cloudflare 账户。例：`npx wrangler login`。
 2. 编辑 `worker/wrangler.toml` 的 `ALLOWED_ORIGINS`，填实际 Pages 来源，如 `https://porp-cc.github.io`，不含项目子路径。多个来源用逗号分隔。本地测试可加 `http://127.0.0.1:8765`。
@@ -39,6 +41,6 @@ LTA Traffic Images 由新加坡 Land Transport Authority 提供，依据 [数据
 
 ## 使用细节
 
-- 图片的横向滑动换图在全屏且 1× 时启用。键盘也可用方向键换图，用 `+`、`-` 或 `0` 调整缩放。双击或双点可恢复上次变换。
+- 图卡可单指上下滚动页面，两指缩放和平移。已放大的图卡可单指左右拖动。全屏可任意拖动，1× 时可横向滑动换图。键盘也可用方向键换图，用 `+`、`-` 或 `0` 调整缩放。双击或双点可恢复上次变换。
 - 在后台暂停调度，回到前台按到期时间检查。重复图片保留画面和 OCR 结果。网络失败时保留与该来源对应的最后可用图片。
 - 导出的 JSON 包含清单、顺序、图源、ROI、缩放和偏好。画面缓存由浏览器管理。
