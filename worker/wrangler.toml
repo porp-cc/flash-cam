@@ -4,7 +4,7 @@ compatibility_date = "2026-12-04"
 
 [vars]
 ALLOWED_ORIGINS = "https://porp-cc.github.io"
-ALLOWED_SOURCES = '{"images.data.gov.sg":["/api/traffic-images/"]}'
+ALLOWED_SOURCES = '{"images.data.gov.sg":["/api/traffic-images/"],"d11n1mem5q9w3d.cloudfront.net":["/jb2sgbsic1.jpg"]}'
 
 [[ratelimits]]
 name = "RATE_LIMITER"

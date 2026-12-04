@@ -25,7 +25,7 @@ npm test
 
 2026-12-04（新加坡时间）逐一检查了 12 个 Beat the Jam 候选。12 个都返回 HTTP 200/JPEG，此轮带 `Origin` 的请求也都收到 `Access-Control-Allow-Origin: *`。其中 `jb2sg2link.jpg`、`jb2sg2link2.jpg` 和 `sg2jb2link.jpg` 是上游 `CAM DOWN` 图片，`jb2sgbsic1.jpg` 的画面时间为 2025-11-12。三个 CAM DOWN 图源保留旧设置识别用的 ID。新收藏目录包含其余 9 路及 4 路 LTA 开放数据摄像头。
 
-Beat the Jam 以浏览器直接加载，Worker 的默认允许清单仅有 LTA 图片地址。若运营方要求停用第三方嵌入，应在公开目录中停用相关图源并使用获授权来源。LTA 部分原图没有可见拍摄时间，也可能拒绝跨域像素读取。界面保留原画面并显示灰色状态。对没有 CORS 的图源，浏览器也拿不到 403/429 HTTP 状态及 `Retry-After`。该路径会显示网络或图片错误，并应用退避。Worker 可为已授权域名提供这些响应头。
+Beat the Jam 以浏览器直接加载，Worker 的默认允许清单仅有 LTA 图片地址和 BSI 这一张图。若运营方要求停用第三方嵌入，应在公开目录中停用相关图源并使用获授权来源。LTA 部分原图没有可见拍摄时间，也可能拒绝跨域像素读取。界面保留原画面并显示灰色状态。对没有 CORS 的图源，浏览器也拿不到 403/429 HTTP 状态及 `Retry-After`。该路径会显示网络或图片错误，并应用退避。Worker 可为已授权域名提供这些响应头。
 
 LTA Traffic Images 由新加坡 Land Transport Authority 提供，依据 [数据集说明与开放数据许可](https://data.gov.sg/datasets/d_6cdb6b405b25aaaacbaf7689bcc6fae0/view) 使用。
 
@@ -35,7 +35,7 @@ LTA Traffic Images 由新加坡 Land Transport Authority 提供，依据 [数据
 
 1. 进入 `worker`，安装最新版 Wrangler 并登录有 Workers 权限的 Cloudflare 账户。例：`npx wrangler login`。
 2. 编辑 `worker/wrangler.toml` 的 `ALLOWED_ORIGINS`，填实际 Pages 来源，如 `https://porp-cc.github.io`，不含项目子路径。多个来源用逗号分隔。本地测试可加 `http://127.0.0.1:8765`。
-3. `ALLOWED_SOURCES` 采用域名到路径前缀数组的 JSON，默认只允许 `images.data.gov.sg` 下的 `/api/traffic-images/`。新增地址前确认提供方允许代理。按账户环境设置专属 `namespace_id`，默认每个客户端 IP 和每个上游域名分别限制为每边缘位置每分钟 120 次。
+3. `ALLOWED_SOURCES` 采用域名到路径前缀数组的 JSON，默认只允许 `images.data.gov.sg` 下的 `/api/traffic-images/`，以及 BSI 的 `d11n1mem5q9w3d.cloudfront.net/jb2sgbsic1.jpg`（CloudFront 为这张图缓存了不含 CORS 标头的压缩版本，浏览器无法直接读取像素）。新增地址前确认提供方允许代理。按账户环境设置专属 `namespace_id`，默认每个客户端 IP 和每个上游域名分别限制为每边缘位置每分钟 120 次。
 4. 在 `worker` 运行 `npx wrangler deploy`。复制生成的 HTTPS Worker 地址，填入网页 **设置 → Cloudflare Worker 地址** 并保存。
 5. 在「去」或「回」添加一台 LTA 摄像头，检查画面可见并查看时间状态。自定义图源还需要在该摄像头设置中启用已授权的 Worker 读取。控制台测试可从允许来源对 Worker 发出带 `url` 查询参数的 GET。Worker 使用精确域名及路径前缀允许清单，拒绝重定向，仅接受有限大小的栅格图片，缓存最多 30 秒并遵循上游缓存限制。
 
