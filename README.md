@@ -23,7 +23,7 @@ npm test
 
 ## 图源现况
 
-2026-12-04（新加坡时间）逐一检查了 12 个 Beat the Jam 候选。12 个都返回 HTTP 200/JPEG，此轮带 `Origin` 的请求也都收到 `Access-Control-Allow-Origin: *`。其中 `jb2sg2link.jpg`、`jb2sg2link2.jpg` 和 `sg2jb2link.jpg` 是上游 `CAM DOWN` 图片，`jb2sgbsic1.jpg` 的画面时间为 2025-11-12。四路保留旧设置识别用的 ID，新收藏目录仅展示其余 8 路及 4 路 LTA 开放数据摄像头。
+2026-12-04（新加坡时间）逐一检查了 12 个 Beat the Jam 候选。12 个都返回 HTTP 200/JPEG，此轮带 `Origin` 的请求也都收到 `Access-Control-Allow-Origin: *`。其中 `jb2sg2link.jpg`、`jb2sg2link2.jpg` 和 `sg2jb2link.jpg` 是上游 `CAM DOWN` 图片，`jb2sgbsic1.jpg` 的画面时间为 2025-11-12。三个 CAM DOWN 图源保留旧设置识别用的 ID。新收藏目录包含其余 9 路及 4 路 LTA 开放数据摄像头。
 
 Beat the Jam 以浏览器直接加载，Worker 的默认允许清单仅有 LTA 图片地址。若运营方要求停用第三方嵌入，应在公开目录中停用相关图源并使用获授权来源。LTA 部分原图没有可见拍摄时间，也可能拒绝跨域像素读取。界面保留原画面并显示灰色状态。对没有 CORS 的图源，浏览器也拿不到 403/429 HTTP 状态及 `Retry-After`。该路径会显示网络或图片错误，并应用退避。Worker 可为已授权域名提供这些响应头。
 
@@ -51,4 +51,4 @@ LTA Traffic Images 由新加坡 Land Transport Authority 提供，依据 [数据
 
 瀏覽器以 HKDF 從隨機 256 位元配對碼分別衍生存取憑證和 AES-GCM 加密金鑰。Worker 僅保存密文，一致性由同一配對的 SQLite Durable Object 和版本檢查維護。公開的 HTTPS 路由無法列舉備份，並限制請求和建立頻率。遺失配對碼且所有已配對裝置皆不可用時，無法復原備份。配對碼應保存在密碼管理器，適合個人裝置使用。
 
-沒有內嵌時間的圖源可以改顯示可讀取的 HTTP Last-Modified。「來源更新」表示來源回報的檔案更新時間。BSI 在「全部」和設定的選圖清單都會顯示，已知的舊畫面標示為停更。原圖連結也保留在「舊畫面」。
+沒有內嵌時間的圖源可以改顯示可讀取的 HTTP Last-Modified。「來源更新」表示來源回報的檔案更新時間。BSI 在「全部」與選圖清單皆可使用，依一般刷新頻率更新。
