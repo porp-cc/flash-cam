@@ -96,6 +96,7 @@ export function frameStore(providers, getSettings, onChange) {
       } catch {}
     }
     entry.url = saved.url;
+    entry.lastModified = saved.lastModified || null;
     if (entry.src) {
       onChange(camera.id);
       void identify(entry.camera, entry);
@@ -107,7 +108,7 @@ export function frameStore(providers, getSettings, onChange) {
   }
 
   async function identify(camera, entry) {
-    if (!entry.blob) return;
+    if (camera.useLastModified || !entry.blob) return;
     const region = roiKey(camera);
     if (entry.checkedRoi === entry.hash + region) return;
     const hash = entry.hash;
@@ -117,7 +118,7 @@ export function frameStore(providers, getSettings, onChange) {
     entry.stamp = null;
     entry.ocrError = '';
     onChange(camera.id);
-    const stillRelevant = () => states.get(camera.id) === entry && entry.hash === hash && roiKey(entry.camera) === region;
+    const stillRelevant = () => states.get(camera.id) === entry && entry.hash === hash && !entry.camera.useLastModified && roiKey(entry.camera) === region;
     const saved = await read('ocr', key);
     const result = saved?.result || await readStamp(key, blob, camera.roi, stillRelevant);
     if (result && result.error !== 'OCR 引擎错误' && !saved) void put('ocr', {key, result}, 300);
@@ -206,14 +207,17 @@ export function frameStore(providers, getSettings, onChange) {
         fetchUrl = worker.href;
       }
       let response;
+      let lastModified = null;
       try {
         response = await checkedFetch(fetchUrl, {mode: 'cors', cache: 'no-cache'});
       } catch (error) {
         if (!(error instanceof TypeError)) throw error;
-        if (route) throw new ImageFailure('Worker 网络或 CORS 错误');
+        if (route) throw new ImageFailure('圖片服務暫時無法讀取');
         result = await opaqueImage(url).catch(() => { throw new ImageFailure('网络或图片错误（跨域 HTTP 状态不可读）'); });
       }
       if (response) {
+        const modified = Date.parse(response.headers.get('Last-Modified') || '');
+        lastModified = Number.isFinite(modified) ? modified : null;
         const contentType = response.headers.get('content-type')?.split(';')[0].toLowerCase();
         if (!imageTypes.has(contentType)) throw new ImageFailure('响应不是支持的图片');
         const blob = await response.blob();
@@ -239,12 +243,16 @@ export function frameStore(providers, getSettings, onChange) {
       }
       entry.url = url;
       entry.lastRoute = route;
+      const changedTime = entry.lastModified !== lastModified;
+      entry.lastModified = lastModified;
       if (!result.unchanged) {
         release(entry.src);
         Object.assign(entry, {src: result.src, blob: result.blob, hash: result.hash, stamp: null, checkedRoi: '', ocrError: result.blob ? '' : 'CORS：OCR 无法读取'});
         if (result.blob || result.opaque) {
-          void put('frames', {key: entry.key, url, blob: result.blob, hash: result.hash, opaque: result.opaque, token: result.token}, 60);
+          void put('frames', {key: entry.key, url, blob: result.blob, hash: result.hash, opaque: result.opaque, token: result.token, lastModified}, 60);
         }
+      } else if (changedTime && entry.blob) {
+        void put('frames', {key: entry.key, url, blob:entry.blob, hash:entry.hash, lastModified}, 60);
       }
       entry.error = '';
       entry.retry = entry.attempts = 0;
@@ -262,6 +270,8 @@ export function frameStore(providers, getSettings, onChange) {
   return {get, request, updatedCamera(camera) {
     const entry = get(camera);
     entry.ocrRetry = 0;
+    entry.checkedRoi = '';
+    onChange(camera.id);
     void entry.ready.then(() => identify(camera, entry));
   }};
 }

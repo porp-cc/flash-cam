@@ -14,6 +14,7 @@ const browser = primary.browser();
 const base = process.env.CHECKPOINT_URL || 'http://127.0.0.1:8765/flash-cam/';
 const archive = process.env.CCTV_FIXTURES;
 const context = primary;
+const testBackups = new Map();
 const images = ['jb2sgcw', 'sg2jbcw'];
 let failure = '';
 let requested = 0;
@@ -28,10 +29,28 @@ async function registerArchive(ctx) {
       return;
     }
     try {
-      await route.fulfill({status: 200, headers: {'access-control-allow-origin': '*'}, contentType: 'image/jpeg', body: await readFile(join(archive, id + '.jpg'))});
+      await route.fulfill({status: 200, headers: {'access-control-allow-origin': '*', 'last-modified': 'Fri, 04 Dec 2026 08:55:19 GMT'}, contentType: 'image/jpeg', body: await readFile(join(archive, id + '.jpg'))});
     } catch {
       await route.fulfill({status: 404});
     }
+  });
+}
+async function connectTestBackup(ctx) {
+  const allowed = new URL(base).origin;
+  await ctx.route('**/ocr-backup', async route => {
+    const req = route.request();
+    const method = req.method();
+    const token = req.headers().authorization;
+    const headers = {'access-control-allow-origin':allowed, 'access-control-allow-headers':'authorization, content-type, if-none-match, if-match',
+      'access-control-allow-methods':'GET, PUT, DELETE, OPTIONS','access-control-expose-headers':'etag'};
+    if (method === 'OPTIONS') return route.fulfill({status:204,headers});
+    const saved = testBackups.get(token);
+    if (method === 'GET') return route.fulfill(saved ? {status:200,headers:{...headers,etag:saved.rev},body:saved.body} : {status:404,headers});
+    if (method === 'DELETE') { testBackups.delete(token); return route.fulfill({status:204,headers}); }
+    const body = req.postData();
+    assert.ok(body.includes('"v":1') && !body.includes('jb2sgcw'));
+    testBackups.set(token,{rev:'"mock"',body});
+    return route.fulfill({status:204,headers:{...headers,etag:'"mock"'}});
   });
 }
 await registerArchive(context);
@@ -201,8 +220,14 @@ try {
   await page.waitForFunction(before => document.querySelector('#grid article > .pic > img').style.transform !== before, beforeInset);
   assert.match(await transform(), /scale\(2\.3\)/);
   await photo.getByRole('button',{name:'切換預覽框',exact:true}).click();
+  const duplicate = page.locator('#grid article').nth(1);
+  await duplicate.getByRole('button',{name:'為這張圖命名 JB → SG · Causeway',exact:true}).click();
+  await page.locator('#rename-image-label').fill('局部放大');
+  await page.getByRole('button',{name:'儲存名稱',exact:true}).click();
+  assert.equal(await duplicate.locator('.card-name').textContent(),'局部放大');
+  assert.equal(await photo.locator('.card-name').textContent(),'JB → SG · Causeway');
   await page.locator('#manage').click();
-  await page.getByRole('button', {name: '移除 JB → SG · Causeway · 副本 2', exact:true}).click();
+  await page.getByRole('button', {name: '移除 局部放大 · 副本 2', exact:true}).click();
   await page.locator('#close').click();
   console.log('PASS visual ROI, pasted OCR profile, two independent copies and draggable zoom overview');
   if (archive) {
@@ -217,6 +242,35 @@ try {
     await page.waitForTimeout(300);
     assert.equal(requested - before, 1);
     console.log('PASS single-camera refresh only requests its source');
+    await connectTestBackup(context);
+    await page.locator('#manage').click();
+    await page.getByRole('button', {name:'编辑 JB → SG · Causeway',exact:true}).click();
+    await page.locator('#camera-modified').check();
+    await page.locator('#camera-form button').last().click();
+    await page.locator('#editor').waitFor({state:'hidden'});
+    await page.locator('#archived-sources summary').click();
+    assert.match(await page.locator('#archive-links a').first().getAttribute('href'),/jb2sgbsic1/);
+    await page.locator('#private-sync summary').click();
+    await page.locator('#private-create').click();
+    await page.locator('#private-show').click();
+    const code = await page.locator('#private-pairing-output').inputValue();
+    assert.match(code,/^cv1-/);
+    await page.locator('#close').click();
+    assert.match(await photo.locator('.age').textContent(),/^來源更新/);
+    const secondDevice = await browser.newContext({...devices['Pixel 7']});
+    await registerArchive(secondDevice);
+    await connectTestBackup(secondDevice);
+    const second = await secondDevice.newPage();
+    await second.goto(base);
+    await second.locator('#manage').click();
+    await second.locator('#private-sync summary').click();
+    await second.locator('#private-code').fill(code);
+    await second.locator('#private-restore').click();
+    await second.locator('#private-status').getByText('已從私人備份載入 OCR 設定。',{exact:true}).waitFor({state:'visible'});
+    await second.getByRole('button',{name:'编辑 JB → SG · Causeway',exact:true}).click();
+    assert.equal(await second.locator('#camera-modified').isChecked(),true);
+    await secondDevice.close();
+    console.log('PASS separate device pairing, encrypted backup payload, source time and BSI archive');
   }
 
   if (!archive) {
@@ -228,7 +282,7 @@ try {
     await page.getByRole('button', {name: '出发', exact: true}).click();
     await page.getByRole('button', {name: '回', exact: true}).click();
     await pictures(page, 1);
-    assert.match(await age.textContent(), /CORS/);
+    assert.match(await age.textContent(), /圖片限制讀取/);
     assert.equal((await data(page)).worker, '');
     await context.setOffline(true);
     await page.reload();
@@ -298,11 +352,11 @@ try {
     const path = new URL('../site/sw.js', import.meta.url);
     const original = await readFile(path, 'utf8');
     try {
-      await writeFile(path, original.replace("const VERSION = '0.5.0';", "const VERSION = '0.5.1-test';"));
+      await writeFile(path, original.replace("const VERSION = '0.6.0';", "const VERSION = '0.6.1-test';"));
       await page.evaluate(async () => (await navigator.serviceWorker.ready).update());
       await page.waitForFunction(async () => {
         const keys = await caches.keys();
-        return keys.some(key => key.includes('checkpoint-shell-0.5.1-test')) && !keys.some(key => key.includes('checkpoint-shell-0.5.0'));
+        return keys.some(key => key.includes('checkpoint-shell-0.6.1-test')) && !keys.some(key => key.includes('checkpoint-shell-0.6.0'));
       });
       assert.ok((await data(page)).groups['出发']);
       console.log('PASS service worker updates and clears older shell without erasing lists');

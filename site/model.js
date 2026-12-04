@@ -1,6 +1,6 @@
 export const ALL = '全部';
 const STORAGE = 'checkpoint-view';
-const fresh = () => ({schema: 4, groups: {去: [], 回: []}, tab: ALL, selectedLists: [], cols: 1, interval: 60, theme: 'system', worker: '', workerEnabled: true, zoom: {}, custom: {}, overrides: {}, deleted: []});
+const fresh = () => ({schema: 4, groups: {去: [], 回: []}, tab: ALL, selectedLists: [], cols: 1, interval: 60, theme: 'system', worker: '', workerEnabled: true, labels: {}, zoom: {}, custom: {}, overrides: {}, deleted: []});
 const record = value => value && typeof value === 'object' && !Array.isArray(value);
 const validGroup = value => typeof value === 'string' && value.trim() && ![ALL, '__proto__', 'constructor', 'prototype'].includes(value);
 export const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -52,6 +52,10 @@ export function normalize(value = fresh()) {
   if (['system', 'light', 'dark'].includes(value.theme)) result.theme = value.theme;
   result.worker = https(value.worker);
   result.workerEnabled = value.workerEnabled !== false;
+  result.labels = Object.create(null);
+  for (const [key, label] of Object.entries(record(value.labels) ? value.labels : {})) {
+    if (typeof label === 'string' && label.trim()) result.labels[key] = label.trim().slice(0, 120);
+  }
   result.zoom = Object.create(null);
   for (const [key, view] of Object.entries(value.zoom || {})) {
     // v3 used a group name followed by "|" and the camera ID.
@@ -104,7 +108,11 @@ export function parseRegions(entries) {
   if (!Array.isArray(entries)) return regions;
   for (const item of entries) {
     if (!Array.isArray(item) || item.length !== 2 || typeof item[0] !== 'string' || !item[0] || item[0].length > 4096) continue;
-    if (item[1] === null || roi(item[1])) regions.set(item[0], item[1]);
+    const profile = item[1];
+    if (profile === null || roi(profile)) regions.set(item[0], profile);
+    else if (record(profile) && profile.mode === 'last-modified' && (profile.roi === null || roi(profile.roi))) {
+      regions.set(item[0], {mode:'last-modified', roi:profile.roi});
+    }
   }
   return regions;
 }
@@ -131,7 +139,9 @@ export function catalog(defaults, settings, profiles = new Map()) {
   for (const camera of Object.values(settings.custom)) result.set(camera.id, camera);
   for (const [id,camera] of result) {
     const key = roiSourceKey(camera);
-    if (profiles.has(key)) result.set(id, {...camera, roi:profiles.get(key)});
+    if (!profiles.has(key)) continue;
+    const profile = profiles.get(key);
+    result.set(id, profile?.mode === 'last-modified' ? {...camera, roi:profile.roi, useLastModified:true} : {...camera, roi:profile});
   }
   return result;
 }
@@ -162,7 +172,11 @@ export function toggleList(settings, name) {
 }
 
 export function deleteGroup(settings, name) {
-  for (const entry of settings.groups[name] || []) delete settings.zoom[zoomKey(name, entrySlot(entry))];
+  for (const entry of settings.groups[name] || []) {
+    const key = zoomKey(name, entrySlot(entry));
+    delete settings.zoom[key];
+    delete settings.labels[key];
+  }
   delete settings.groups[name];
   settings.selectedLists = settings.selectedLists.filter(item => item !== name);
   if (settings.tab === name) settings.tab = settings.selectedLists.at(-1) || ALL;
@@ -175,6 +189,7 @@ export function removeListEntry(settings, name, entry) {
   if (index < 0) return;
   entries.splice(index, 1);
   delete settings.zoom[zoomKey(name, slot)];
+  delete settings.labels[zoomKey(name, slot)];
 }
 
 export function renameGroup(settings, from, to) {
@@ -187,6 +202,10 @@ export function renameGroup(settings, from, to) {
     for (const entry of settings.groups[to]) {
       const id = entrySlot(entry);
       const key = zoomKey(from, id);
+      if (Object.hasOwn(settings.labels, key)) {
+        settings.labels[zoomKey(to, id)] = settings.labels[key];
+        delete settings.labels[key];
+      }
       if (Object.hasOwn(settings.zoom, key)) {
         settings.zoom[zoomKey(to, id)] = settings.zoom[key];
         delete settings.zoom[key];

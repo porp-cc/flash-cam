@@ -11,3 +11,15 @@ name = "RATE_LIMITER"
 namespace_id = "41040"
 simple = { limit = 120, period = 60 }
 
+[[ratelimits]]
+name = "OCR_LIMITER"
+namespace_id = "41041"
+simple = { limit = 20, period = 60 }
+
+[[durable_objects.bindings]]
+name = "OCR_BACKUPS"
+class_name = "OcrBackup"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["OcrBackup"]

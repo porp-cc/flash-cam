@@ -19,13 +19,28 @@ export function button(label, action, title = '') {
   return element;
 }
 
-export function makePicture(camera, tab, slot, settings, persist, sync, swipe) {
+const frameClock = stamp => new Date(stamp).toLocaleString('zh-CN',{timeZone:'Asia/Singapore',hour12:false}) + ' UTC+8';
+
+export function frameIssue(frame) {
+  if (!frame || frame.camera?.useLastModified) return null;
+  if (frame.stamp != null && freshness(frame.stamp).label === '时间戳异常') {
+    return {label:'時間戳異常',detail:'辨識到 ' + frameClock(frame.stamp) + '，比裝置目前時間快超過 1 分鐘。請確認畫面裡辨識到的數字，以及裝置時間。'};
+  }
+  const error = frame.ocrError;
+  if (!error) return null;
+  if (error.includes('解析')) return {label:'時間戳解析失敗',detail:'在原圖或所選區域中，找不到可辨識的日期和時間。可能是區域選錯、字太小、日期格式不同，或圖源沒有內嵌時間。'};
+  if (error.includes('CORS')) return {label:'圖片限制讀取',detail:'來源允許顯示圖片，但沒有開放瀏覽器讀取像素，無法執行 OCR。'};
+  return {label:error,detail:'辨識程式暫時無法執行，畫面仍可查看。'};
+}
+
+export function makePicture(camera, tab, slot, settings, persist, sync, swipe, openOcr) {
   const wrap = node('div', 'pic');
   const img = new Image();
   img.alt = camera.name;
   img.draggable = false;
   img.decoding = 'async';
-  const age = node('span', 'age', '等待画面');
+  const age = button('等待画面', () => { if (frameIssue(entry)) openOcr?.(); });
+  age.className = 'age';
   const error = node('span', 'image-error');
   error.hidden = true;
   const notice = node('span', 'image-notice');
@@ -154,7 +169,7 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe) {
   }
 
   wrap.onpointerdown = event => {
-    if (event.pointerType === 'touch' || event.button !== 0 || pointers.size >= 2) return;
+    if (event.target.closest('button') || event.pointerType === 'touch' || event.button !== 0 || pointers.size >= 2) return;
     const point = {x: event.clientX, y: event.clientY};
     if (!pointers.size) {
       firstPoint = point;
@@ -198,6 +213,7 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe) {
   }
 
   wrap.addEventListener('touchstart', event => {
+    if (event.target.closest('button')) return;
     const next = touchMetric(event.touches);
     if (!touchStart) {
       touchStart = next;
@@ -267,15 +283,33 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe) {
   };
 
   function tick() {
-    const time = entry?.stamp;
-    if (time != null) {
-      const result = freshness(time);
+    const issue = frameIssue(entry);
+    const interactive = Boolean(issue && openOcr);
+    const mode = entry?.camera?.useLastModified ?? camera.useLastModified;
+    age.classList.toggle('can-edit', interactive);
+    age.tabIndex = interactive ? 0 : -1;
+    age.dataset.level = '';
+    if (mode) {
+      const stamp = entry?.lastModified;
+      if (stamp != null) {
+        const text = new Date(stamp).toLocaleTimeString('zh-TW', {timeZone:'Asia/Singapore', hour:'2-digit',minute:'2-digit',hour12:false});
+        const recent = Date.now() - stamp < 24*60*60*1000;
+        age.textContent = '來源更新 ' + (recent ? text : new Date(stamp).toLocaleDateString('zh-TW',{timeZone:'Asia/Singapore'}));
+        age.title = '圖源 Last-Modified ' + frameClock(stamp);
+      } else {
+        age.textContent = '無內嵌時間';
+        age.title = '圖源沒有提供可讀取的 Last-Modified。';
+      }
+    } else if (issue) {
+      age.textContent = issue.label;
+      age.title = issue.detail;
+    } else if (entry?.stamp != null) {
+      const result = freshness(entry.stamp);
       age.textContent = result.label;
       age.dataset.level = result.level;
-      age.title = new Date(time).toLocaleString('zh-CN', {timeZone: 'Asia/Singapore', hour12: false}) + ' UTC+8';
+      age.title = frameClock(entry.stamp);
     } else {
-      age.textContent = camera.unavailable ? '图源已停更' : entry?.ocrError || (entry?.src ? '识别时间中' : '等待画面');
-      age.dataset.level = '';
+      age.textContent = camera.unavailable ? '图源已停更' : entry?.src ? '识别时间中' : '等待画面';
       age.title = age.textContent;
     }
   }

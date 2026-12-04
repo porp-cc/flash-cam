@@ -40,8 +40,8 @@ if (location.protocol === "file:") {
   <section>
     <h3>偏好</h3>
     <div class="row"><label>主题 <select id="theme" aria-label="主题"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label><label>刷新 <select id="interval" aria-label="刷新间隔"><option value="0">手动</option><option value="30">30 秒</option><option value="60">60 秒</option><option value="120">120 秒</option></select></label></div>
-    <form id="worker-form" class="row"><label class="grow">Cloudflare Worker 地址 <input id="worker" type="url" placeholder="https://…workers.dev/"></label><button>保存地址</button></form>
-    <label class="row"><input type="checkbox" id="worker-enabled"> 使用 Worker 讀取授權圖源</label>
+    <form id="worker-form" class="row"><label class="grow">自訂圖片服務網址 <input id="worker" type="url" placeholder="留空使用網站預設"></label><button>保存地址</button></form>
+    <label class="row"><input type="checkbox" id="worker-enabled"> 使用圖片讀取服務</label>
     <div class="row"><button id="export">导出设置</button><button id="import">导入设置</button><input type="file" id="file" accept=".json,application/json" hidden></div>
     <details id="ocr-sharing">
       <summary>分享 OCR 設定</summary>
@@ -50,6 +50,24 @@ if (location.protocol === "file:") {
       <div class="row"><button id="ocr-copy" type="button">複製 OCR JSON</button><button id="ocr-paste" type="button">套用貼上的 JSON</button></div>
       <p id="ocr-share-status" role="status"></p>
     </details>
+    <details id="private-sync">
+      <summary>私人 OCR 同步</summary>
+      <p>在舊裝置建立備份，並把配對碼存到密碼管理器。在新裝置輸入一次，之後會自動載入。</p>
+      <div id="private-unpaired">
+        <button id="private-create" type="button">建立私人備份</button>
+        <form id="private-join" class="row">
+          <label class="grow">配對碼 <input type="password" id="private-code" autocomplete="off" spellcheck="false" required></label>
+          <button id="private-restore">載入私人備份</button>
+        </form>
+      </div>
+      <div id="private-paired" hidden>
+        <div class="row"><button id="private-now" type="button">立即同步</button><button id="private-show" type="button">顯示配對碼</button><button id="private-copy" type="button">複製配對碼</button></div>
+        <label id="private-recovery" class="grow" hidden>只供你自己的裝置使用 <input id="private-pairing-output" readonly spellcheck="false" autocomplete="off"></label>
+        <div class="row"><button id="private-unlink" type="button">解除這台裝置</button><button id="private-delete" type="button">刪除雲端備份</button></div>
+      </div>
+      <p id="private-status" role="status"></p>
+    </details>
+    <details id="archived-sources" hidden><summary>舊畫面</summary><ul id="archive-links"></ul></details>
     <p id="notice" role="status"></p>
     <a href="https://data.gov.sg/datasets/d_6cdb6b405b25aaaacbaf7689bcc6fae0/view" target="_blank" rel="noopener noreferrer">LTA Traffic Images · data.gov.sg</a>
   </section>
@@ -59,16 +77,24 @@ if (location.protocol === "file:") {
   <form id="camera-form">
     <label>名称 <input id="camera-name" required maxlength="120"></label>
     <label id="url-field">HTTPS 图片地址 <input id="camera-url" type="url"></label>
-    <label id="route-field"><input id="camera-proxy" type="checkbox"> 允许通过已配置的 Worker 读取（须取得图源许可）</label>
+    <label id="route-field"><input id="camera-proxy" type="checkbox"> 允許使用圖片讀取服務（須取得圖源許可）</label>
     <label id="rate-field">最短刷新秒数 <input id="camera-rate" type="number" value="60" min="30" max="86400" step="1" required></label>
     <fieldset><legend>OCR 时间戳区域</legend>
       <p class="roi-help">在原图上拖曳框住日期和时间。此区域套用到该图源的所有副本，留空时自动寻找。</p>
       <div class="row"><button id="roi-load" type="button">載入原圖</button><button id="roi-clear" type="button">清除選取</button></div>
       <div id="roi-stage" class="roi-stage" hidden><img id="roi-image" alt="可框選時間戳的 CCTV 原圖" draggable="false"><div id="roi-box" class="roi-box" hidden></div></div>
       <div id="roi-status" role="status"></div>
+      <label class="row"><input id="camera-modified" type="checkbox"> 無內嵌時間，改顯示來源更新時間</label>
       <details id="roi-fields"><summary>手動微調（百分比）</summary><div class="roi"><label>左 <input id="roi-x" type="number" min="0" max="100" step="any"></label><label>上 <input id="roi-y" type="number" min="0" max="100" step="any"></label><label>宽 <input id="roi-w" type="number" min="0.1" max="100" step="any"></label><label>高 <input id="roi-h" type="number" min="0.1" max="100" step="any"></label></div></details>
     </fieldset>
-    <p id="editor-error" role="alert"></p><button>保存图源</button>
+    <p id="ocr-diagnostic" role="status"></p><p id="editor-error" role="alert"></p><button>保存图源</button>
+  </form>
+</dialog>
+<dialog id="rename-image" aria-labelledby="rename-image-title">
+  <div class="dialog-bar"><h2 id="rename-image-title">為這張圖命名</h2><button id="rename-image-close" type="button">取消</button></div>
+  <form id="rename-image-form">
+    <label class="grow">個人名稱 <input id="rename-image-label" maxlength="120" autocomplete="off"></label>
+    <div class="row"><button>儲存名稱</button><button id="rename-image-reset" type="button">使用來源名稱</button></div>
   </form>
 </dialog>
 <dialog id="full" aria-labelledby="full-name">
