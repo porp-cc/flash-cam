@@ -180,7 +180,8 @@ dialog{overscroll-behavior:contain}
 .adjust-actions .grow{min-width:0}
 button.primary{background:var(--active);color:var(--on-active);border-color:var(--active)}
 /* The camera's own clock, cut out and enlarged, when OCR could not read it. */
-.stamp-clip{position:absolute;left:6px;bottom:6px;z-index:1;display:flex;align-items:center;gap:5px;height:auto;min-height:0;min-width:0;padding:3px;border:0;border-radius:6px;background:#1b232be6;color:#fff;box-shadow:0 1px 4px #0008}
+.stamp-clip{position:absolute;left:6px;bottom:6px;z-index:1;display:flex;align-items:center;gap:4px;height:auto;min-height:0;min-width:0;padding:4px;border:0;border-radius:14px;background:#1b232bd9;color:#fff;box-shadow:0 1px 4px #0008}
+.stamp-clip[aria-expanded=true]{border-radius:6px;padding:3px}
 .stamp-clip-mark{display:grid;place-items:center;width:16px;height:16px;border-radius:50%;background:#c98a00;color:#111;font-size:11px;font-weight:800}
 .stamp-clip-image{display:block;background-repeat:no-repeat;border-radius:3px;image-rendering:auto}
 .order-thumb .stamp-clip{display:none}

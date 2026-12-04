@@ -47,8 +47,13 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
   const notice = node('span', 'image-notice');
   notice.setAttribute('role', 'status');
   notice.hidden = true;
-  // When OCR fails, the camera's own clock is cut out of the photo and shown enlarged bottom-left.
-  const clip = button('', () => openOcr?.(), '');
+  // When OCR fails, a small ❕ sits bottom-left; tapping it shows the camera's own clock, cut out
+  // of the photo, and tapping again folds it back.
+  let clipOpen = false;
+  const clip = button('', () => {
+    clipOpen = !clipOpen;
+    tick();
+  }, '');
   clip.className = 'stamp-clip';
   clip.hidden = true;
   const clipImage = node('span', 'stamp-clip-image');
@@ -341,16 +346,19 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
     if (!ready) return;
     const [left, top, width, height] = region;
     const ratio = (width * img.naturalWidth) / (height * img.naturalHeight);
+    clipImage.hidden = !clipOpen;
+    clip.setAttribute('aria-expanded', String(clipOpen));
+    clip.title = clipOpen ? '圖上的時間（無法自動辨識）。點擊收起。' : '無法自動辨識時間。點擊查看圖上的時間。';
+    clip.setAttribute('aria-label', clip.title);
+    if (!clipOpen) return;
     const box = wrap.getBoundingClientRect();
-    const clipHeight = Math.max(16, Math.min(28, (box.width - 46) / ratio, box.height * .16));
+    const clipHeight = Math.max(14, Math.min(22, (box.width - 40) / ratio, box.height * .13));
     Object.assign(clipImage.style, {
       width: clipHeight * ratio + 'px', height: clipHeight + 'px',
       backgroundImage: 'url("' + entry.src + '")',
       backgroundSize: (10000 / width) + '% ' + (10000 / height) + '%',
       backgroundPosition: (width < 100 ? left / (100 - width) * 100 : 0) + '% ' + (height < 100 ? top / (100 - height) * 100 : 0) + '%'
     });
-    clip.title = '無法自動辨識時間。這是圖上的時間區域，點擊可設定 OCR 區域。';
-    clip.setAttribute('aria-label', clip.title);
   }
   img.addEventListener('load', () => tick());
 
