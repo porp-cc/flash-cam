@@ -28,7 +28,20 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe) {
   const age = node('span', 'age', '等待画面');
   const error = node('span', 'image-error');
   error.hidden = true;
-  wrap.append(img, age, error);
+  const notice = node('span', 'image-notice');
+  notice.setAttribute('role', 'status');
+  notice.hidden = true;
+  const overview = node('div', 'zoom-overview');
+  overview.hidden = true;
+  overview.tabIndex = 0;
+  overview.setAttribute('role', 'group');
+  overview.setAttribute('aria-label', '預覽框，可拖曳或用方向鍵移動');
+  const mapImage = new Image();
+  mapImage.alt = '';
+  mapImage.draggable = false;
+  const region = node('span', 'zoom-region');
+  overview.append(mapImage, region);
+  wrap.append(img, age, error, overview, notice);
   const key = zoomKey(tab, slot);
   const read = () => settings.zoom[key] || {z: 1, x: 0, y: 0, last: {z: 2, x: 0, y: 0}};
   let entry;
@@ -36,12 +49,29 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe) {
   let firstPoint;
   let multiple;
   let painted;
+  let showOverview = false;
+  let mapPointer;
+  let mapOffset = {x: 0, y: 0};
+  let noticeTimer;
+  const overviewButton = button('預覽', () => { showOverview = !showOverview; paint(); }, '切換預覽框');
   const pointers = new Map();
 
   function paint() {
     const {z, x, y} = read();
     img.style.transform = 'translate(' + x * 100 + '%,' + y * 100 + '%) scale(' + z + ')';
     wrap.dataset.zoomed = String(z > 1);
+    overviewButton.disabled = z === 1;
+    overviewButton.setAttribute('aria-pressed', String(z > 1 && showOverview));
+    overview.hidden = !showOverview || z === 1 || !entry?.src;
+    if (!overview.hidden) {
+      if (mapImage.getAttribute('src') !== entry.src) mapImage.src = entry.src;
+      const width = 100 / z;
+      Object.assign(region.style, {
+        width: width + '%', height: width + '%',
+        left: ((.5 - x / z) * 100 - width / 2) + '%',
+        top: ((.5 - y / z) * 100 - width / 2) + '%'
+      });
+    }
   }
 
   function set(next, preserve = false) {
@@ -56,6 +86,51 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe) {
   function toggle() {
     const value = read();
     set(value.z > 1 ? {z: 1} : value.last?.z > 1 ? value.last : {z: 2}, true);
+  }
+
+  function mapPoint(event) {
+    const rect = overview.getBoundingClientRect();
+    return {x: (event.clientX - rect.left) / rect.width, y: (event.clientY - rect.top) / rect.height};
+  }
+
+  function moveMap(point) {
+    const {z} = read();
+    set({z, x: (.5 - point.x + mapOffset.x) * z, y: (.5 - point.y + mapOffset.y) * z});
+  }
+
+  overview.onpointerdown = event => {
+    if (event.button !== 0 || mapPointer != null) return;
+    event.stopPropagation();
+    event.preventDefault();
+    mapPointer = event.pointerId;
+    overview.setPointerCapture(event.pointerId);
+    const point = mapPoint(event);
+    const {x, y, z} = read();
+    const offset = {x: point.x - (.5 - x / z), y: point.y - (.5 - y / z)};
+    mapOffset = Math.abs(offset.x) <= .5 / z && Math.abs(offset.y) <= .5 / z ? offset : {x: 0, y: 0};
+    moveMap(point);
+  };
+  overview.onpointermove = event => {
+    if (event.pointerId === mapPointer) moveMap(mapPoint(event));
+  };
+  overview.onpointerup = overview.onpointercancel = overview.onlostpointercapture = () => { mapPointer = null; };
+  for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel', 'dblclick']) {
+    overview.addEventListener(type, event => event.stopPropagation());
+  }
+  overview.onkeydown = event => {
+    const offset = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]}[event.key];
+    if (!offset) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const {z, x, y} = read();
+    set({z, x: x - offset[0] * .08, y: y - offset[1] * .08});
+  };
+
+  function flash(message) {
+    clearTimeout(noticeTimer);
+    notice.textContent = message;
+    notice.hidden = false;
+    noticeTimer = setTimeout(() => { notice.hidden = true; }, 1800);
   }
 
   function metric() {
@@ -214,10 +289,11 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe) {
     }
     error.textContent = value.error;
     error.hidden = !value.error;
+    paint();
     tick();
   }
 
   paint();
-  return {wrap, key, update, tick, paint, reset: () => set({z: 1}, true)};
+  return {wrap, key, update, tick, paint, flash, overviewButton, reset: () => set({z: 1}, true)};
 }
 

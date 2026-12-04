@@ -76,7 +76,8 @@ export function normalize(value = fresh()) {
 }
 
 function sourceOptions(camera) {
-  const options = {name: camera.name.trim(), roi: roi(camera.roi)};
+  const options = {name: camera.name.trim()};
+  if (Object.hasOwn(camera, 'roi')) options.roi = roi(camera.roi);
   if (https(camera.url)) options.url = https(camera.url);
   if (typeof camera.proxy === 'boolean') options.proxy = camera.proxy;
   if (Number.isInteger(camera.minimumSeconds)) options.minimumSeconds = clamp(camera.minimumSeconds, 30, 86400);
@@ -96,11 +97,42 @@ export function saveSettings(settings, storage = localStorage) {
   storage.setItem(STORAGE, JSON.stringify(settings));
 }
 
-export function catalog(defaults, settings) {
+export const roiSourceKey = camera => JSON.stringify([camera.id, camera.url || null, camera.provider || null, camera.cameraId || null]);
+
+export function parseRegions(entries) {
+  const regions = new Map();
+  if (!Array.isArray(entries)) return regions;
+  for (const item of entries) {
+    if (!Array.isArray(item) || item.length !== 2 || typeof item[0] !== 'string' || !item[0] || item[0].length > 4096) continue;
+    if (item[1] === null || roi(item[1])) regions.set(item[0], item[1]);
+  }
+  return regions;
+}
+
+export function legacyRegions(defaults, settings, profiles) {
+  const cameras = catalog(defaults, settings);
+  const migrated = [];
+  for (const source of [settings.overrides, settings.custom]) {
+    for (const [id, options] of Object.entries(source)) {
+      const camera = cameras.get(id);
+      if (!camera || !Object.hasOwn(options,'roi')) continue;
+      const key = roiSourceKey(camera);
+      if (!profiles.has(key)) profiles.set(key, options.roi);
+      migrated.push(options);
+    }
+  }
+  return migrated;
+}
+
+export function catalog(defaults, settings, profiles = new Map()) {
   const result = new Map(defaults.filter(camera => !settings.deleted.includes(camera.id)).map(camera => [
     camera.id, {...camera, ...settings.overrides[camera.id]}
   ]));
   for (const camera of Object.values(settings.custom)) result.set(camera.id, camera);
+  for (const [id,camera] of result) {
+    const key = roiSourceKey(camera);
+    if (profiles.has(key)) result.set(id, {...camera, roi:profiles.get(key)});
+  }
   return result;
 }
 

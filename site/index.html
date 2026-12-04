@@ -16,6 +16,7 @@
   <div class="toolbar"><h1>Checkpoint View</h1><button id="refresh" aria-label="刷新" title="刷新">↻</button><select id="cols" aria-label="布局"><option value="1">单列</option><option value="2">双列</option><option value="3">三列</option></select><button id="manage">设置</button></div>
   <nav id="tabs" aria-label="摄像头清单"></nav>
 </header>
+<div id="pull-refresh" role="status" hidden></div>
 <main id="grid" aria-label="CCTV 画面"></main>
 <script>
 if (location.protocol === "file:") {
@@ -42,6 +43,13 @@ if (location.protocol === "file:") {
     <form id="worker-form" class="row"><label class="grow">Cloudflare Worker 地址 <input id="worker" type="url" placeholder="https://…workers.dev/"></label><button>保存地址</button></form>
     <label class="row"><input type="checkbox" id="worker-enabled"> 使用 Worker 讀取授權圖源</label>
     <div class="row"><button id="export">导出设置</button><button id="import">导入设置</button><input type="file" id="file" accept=".json,application/json" hidden></div>
+    <details id="ocr-sharing">
+      <summary>分享 OCR 設定</summary>
+      <label for="ocr-json">複製這段 JSON 到另一台裝置，或在這裡貼上要套用的 OCR 設定。</label>
+      <textarea id="ocr-json" rows="5" spellcheck="false" autocomplete="off"></textarea>
+      <div class="row"><button id="ocr-copy" type="button">複製 OCR JSON</button><button id="ocr-paste" type="button">套用貼上的 JSON</button></div>
+      <p id="ocr-share-status" role="status"></p>
+    </details>
     <p id="notice" role="status"></p>
     <a href="https://data.gov.sg/datasets/d_6cdb6b405b25aaaacbaf7689bcc6fae0/view" target="_blank" rel="noopener noreferrer">LTA Traffic Images · data.gov.sg</a>
   </section>
@@ -54,7 +62,7 @@ if (location.protocol === "file:") {
     <label id="route-field"><input id="camera-proxy" type="checkbox"> 允许通过已配置的 Worker 读取（须取得图源许可）</label>
     <label id="rate-field">最短刷新秒数 <input id="camera-rate" type="number" value="60" min="30" max="86400" step="1" required></label>
     <fieldset><legend>OCR 时间戳区域</legend>
-      <p class="roi-help">在原图上拖曳框住日期和时间。留空时自动寻找。</p>
+      <p class="roi-help">在原图上拖曳框住日期和时间。此区域套用到该图源的所有副本，留空时自动寻找。</p>
       <div class="row"><button id="roi-load" type="button">載入原圖</button><button id="roi-clear" type="button">清除選取</button></div>
       <div id="roi-stage" class="roi-stage" hidden><img id="roi-image" alt="可框選時間戳的 CCTV 原圖" draggable="false"><div id="roi-box" class="roi-box" hidden></div></div>
       <div id="roi-status" role="status"></div>
@@ -64,7 +72,7 @@ if (location.protocol === "file:") {
   </form>
 </dialog>
 <dialog id="full" aria-labelledby="full-name">
-  <div class="dialog-bar"><h2 id="full-name"></h2><button id="prev" aria-label="上一张" title="上一张">←</button><button id="next" aria-label="下一张" title="下一张">→</button><button id="full-reset" aria-label="重置缩放" title="重置缩放">1×</button><button id="exit" aria-label="关闭预览" title="关闭预览">✕</button></div>
+  <div class="dialog-bar"><h2 id="full-name"></h2><button id="prev" aria-label="上一张" title="上一张">←</button><button id="next" aria-label="下一张" title="下一张">→</button><span id="full-actions"></span><button id="full-reset" aria-label="重置缩放" title="重置缩放">1×</button><button id="exit" aria-label="关闭预览" title="关闭预览">✕</button></div>
   <div id="full-pic"></div>
 </dialog>
 <script type="module" src="./app.js"></script>

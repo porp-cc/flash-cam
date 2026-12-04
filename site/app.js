@@ -1,4 +1,5 @@
-import {ALL, activeIds, catalog, deleteGroup, entryCamera, entrySlot, https, listEntries, loadSettings, normalize, removeListEntry, renameGroup, roi, saveSettings, toggleList, visibleLists, zoomKey} from './model.js';
+import {ALL, activeIds, catalog, deleteGroup, entryCamera, entrySlot, https, legacyRegions, listEntries, loadSettings, normalize, parseRegions, removeListEntry, renameGroup, roi, roiSourceKey, saveSettings, toggleList, visibleLists, zoomKey} from './model.js';
+import {put, read} from './db.js';
 import {frameStore} from './frames.js';
 import {button, makePicture, node} from './view.js';
 
@@ -11,6 +12,8 @@ let cameras = new Map();
 let frames;
 let catalogError = '';
 let defaultWorker = '';
+let ocrProfiles = new Map();
+const savedOcrProfiles = read('ocr-regions', 'profiles');
 let fullLocation;
 let fullView;
 let dragging;
@@ -127,7 +130,7 @@ function render() {
         const badge = sourceTag(camera);
         info.append(name);
         if (badge) info.append(badge);
-        info.append(button('1×', view.reset, '重置缩放'), button('⛶', () => openFull(scope, entry), '全屏预览'));
+        info.append(refreshButton(id, view), view.overviewButton, button('1×', view.reset, '重置缩放'), button('⛶', () => openFull(scope, entry), '全屏预览'));
         article.append(view.wrap, info);
         card = {id, article, view, revision: viewRevision};
         cards.set(key, card);
@@ -154,9 +157,28 @@ function refresh(force = false) {
   if (!frames || document.hidden) return;
   const selected = generation;
   const ids = activeIds(s, cameras);
-  for (const id of ids) {
-    void frames.request(cameras.get(id), {force, eligible: () => selected === generation && !document.hidden});
-  }
+  return Promise.all(ids.map(id => frames.request(cameras.get(id), {
+    force, eligible: () => selected === generation && !document.hidden
+  })));
+}
+
+function refreshButton(id, view) {
+  const control = button('↻', async () => {
+    const camera = cameras.get(id);
+    if (!camera || !frames || document.hidden) return;
+    const before = frames.get(camera).last;
+    control.disabled = true;
+    view.flash('正在檢查畫面…');
+    try {
+      const entry = await frames.request(camera, {force:true, eligible: () => control.isConnected && !document.hidden});
+      if (entry.last === before) view.flash(entry.error || '已是最新，依圖源間隔更新');
+      else view.flash(entry.error || '畫面已檢查');
+    } finally {
+      control.disabled = Boolean(camera.unavailable);
+    }
+  }, '刷新 ' + cameras.get(id).name);
+  control.disabled = Boolean(cameras.get(id).unavailable);
+  return control;
 }
 
 function openFull(scope, entry) {
@@ -170,6 +192,7 @@ function openFull(scope, entry) {
   $('prev').disabled = $('next').disabled = images.length < 2;
   fullView = makePicture(camera, scope, slot, s, deferSave, sync, stepFull);
   $('full-pic').replaceChildren(fullView.wrap);
+  $('full-actions').replaceChildren(refreshButton(id, fullView), fullView.overviewButton);
   notify(id);
   if (!$('full').open) $('full').showModal();
 }
@@ -329,7 +352,7 @@ function manage(group = s.tab) {
 
 function cameraChanged(group) {
   ++viewRevision;
-  cameras = catalog(defaults, s);
+  cameras = catalog(defaults, s, ocrProfiles);
   save();
   render();
   manage(group);
@@ -459,7 +482,59 @@ function editCamera(camera) {
   if (camera) loadRoi();
 }
 
-$('camera-form').onsubmit = event => {
+const saveRegions = profiles => put('ocr-regions', {key:'profiles', entries:[...profiles]}, 1);
+const shareFormat = 'checkpoint-view-ocr';
+
+function currentRegionJson() {
+  return JSON.stringify({format:shareFormat, version:1, regions:[...ocrProfiles]}, null, 2);
+}
+
+$('ocr-sharing').ontoggle = () => {
+  if (!$('ocr-sharing').open) return;
+  $('ocr-json').value = currentRegionJson();
+  $('ocr-share-status').textContent = '';
+};
+$('ocr-copy').onclick = async () => {
+  const area = $('ocr-json');
+  area.value = currentRegionJson();
+  try {
+    await navigator.clipboard.writeText(area.value);
+    $('ocr-share-status').textContent = 'OCR JSON 已複製。';
+  } catch {
+    area.focus();
+    area.select();
+    $('ocr-share-status').textContent = '已選取 OCR JSON，可以手動複製。';
+  }
+};
+$('ocr-paste').onclick = async () => {
+  const control = $('ocr-paste');
+  const status = $('ocr-share-status');
+  control.disabled = true;
+  try {
+    const json = JSON.parse($('ocr-json').value);
+    if (json.format !== shareFormat || json.version !== 1 || !Array.isArray(json.regions)) throw Error('Unrecognized format');
+    const incoming = parseRegions(json.regions);
+    if (incoming.size !== json.regions.length) throw Error('Invalid regions');
+    const profiles = new Map([...ocrProfiles, ...incoming]);
+    if (!await saveRegions(profiles)) {
+      status.textContent = '無法儲存 OCR 設定，請檢查瀏覽器儲存權限。';
+      return;
+    }
+    ocrProfiles = profiles;
+    const group = $('group').value;
+    cameraChanged(group);
+    for (const camera of cameras.values()) {
+      if (incoming.has(roiSourceKey(camera))) frames?.updatedCamera(camera);
+    }
+    status.textContent = '已套用 ' + incoming.size + ' 個圖源的 OCR 設定。';
+  } catch {
+    status.textContent = '請貼上由 Checkpoint View 複製的有效 OCR JSON。';
+  } finally {
+    control.disabled = false;
+  }
+};
+
+$('camera-form').onsubmit = async event => {
   event.preventDefault();
   const name = $('camera-name').value.trim();
   const url = https($('camera-url').value);
@@ -470,8 +545,22 @@ $('camera-form').onsubmit = event => {
     return;
   }
   const id = editing?.id || 'custom-' + crypto.randomUUID();
-  if (editing && !Object.hasOwn(s.custom, id)) s.overrides[id] = {name, roi: area};
-  else s.custom[id] = {id, name, url, roi: area, proxy: $('camera-proxy').checked, minimumSeconds: Number($('camera-rate').value)};
+  const builtIn = editing && !Object.hasOwn(s.custom, id);
+  const source = builtIn ? {...editing, name} : {id, name, url, proxy: $('camera-proxy').checked, minimumSeconds: Number($('camera-rate').value)};
+  const key = roiSourceKey(source);
+  const candidate = new Map(ocrProfiles);
+  if (area || editing?.roi || ocrProfiles.has(key)) candidate.set(key, area);
+  if (event.submitter) event.submitter.disabled = true;
+  const persisted = await saveRegions(candidate);
+  if (event.submitter) event.submitter.disabled = false;
+  if (!persisted) {
+    $('editor-error').textContent = '无法保存 OCR 区域，请检查浏览器储存权限后重试。';
+    return;
+  }
+  ocrProfiles = candidate;
+  if (builtIn) s.overrides[id] = {...s.overrides[id], name};
+  else s.custom[id] = source;
+  if (builtIn) delete s.overrides[id].roi;
   $('editor').close();
   cameraChanged($('group').value);
   if (frames && cameras.has(id)) frames.updatedCamera(cameras.get(id));
@@ -533,7 +622,7 @@ $('worker-form').onsubmit = event => {
   refresh(true);
 };
 $('export').onclick = () => {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(s, null, 2)], {type: 'application/json'}));
+  const url = URL.createObjectURL(new Blob([JSON.stringify({...s, ocrProfiles:[...ocrProfiles]}, null, 2)], {type: 'application/json'}));
   const link = node('a');
   link.href = url;
   link.download = 'checkpoint-settings.json';
@@ -547,9 +636,15 @@ $('file').onchange = async () => {
   const file = $('file').files[0];
   if (!file) return;
   try {
-    const imported = normalize(JSON.parse(await file.text()));
+    const json = JSON.parse(await file.text());
+    const imported = normalize(json);
     if (!confirm('用导入文件替换当前设置？')) return;
+    const profiles = Array.isArray(json.ocrProfiles) ? parseRegions(json.ocrProfiles) : new Map(ocrProfiles);
+    const migrated = legacyRegions(defaults, imported, profiles);
+    if (!await saveRegions(profiles)) throw Error('OCR storage unavailable');
+    for (const options of migrated) delete options.roi;
     saveSettings(imported);
+    ocrProfiles = profiles;
     Object.assign(s, imported);
     allowSave = true;
     cameraChanged(s.tab);
@@ -560,7 +655,70 @@ $('file').onchange = async () => {
     $('file').value = '';
   }
 };
-$('refresh').onclick = () => refresh(true);
+$('refresh').onclick = () => { void refresh(true); };
+
+const pull = $('pull-refresh');
+const pullThreshold = 80;
+let pullOrigin;
+let pullDistance = 0;
+let lockPull = false;
+let isPullingRefresh = false;
+
+function showPull(label, distance = pullThreshold) {
+  pull.textContent = label;
+  pull.style.setProperty('--pull-offset', (22 + Math.min(82, distance)) + 'px');
+  pull.hidden = false;
+}
+
+function resetPull() {
+  pullOrigin = null;
+  pullDistance = 0;
+  lockPull = false;
+  if (!isPullingRefresh) pull.hidden = true;
+}
+
+document.addEventListener('touchstart', event => {
+  if (scrollY > 1 || isPullingRefresh || event.touches.length !== 1 ||
+    event.target.closest('dialog, button, input, select, nav, .zoom-overview')) {
+    resetPull();
+    return;
+  }
+  const touch = event.touches[0];
+  pullOrigin = {x: touch.clientX, y: touch.clientY};
+}, {passive:true});
+
+document.addEventListener('touchmove', event => {
+  if (!pullOrigin || event.touches.length !== 1 || lockPull) return;
+  const finger = event.touches[0];
+  const dx = finger.clientX - pullOrigin.x;
+  const dy = finger.clientY - pullOrigin.y;
+  if (dy < -6 || (Math.abs(dx) > 14 && Math.abs(dx) > dy) || scrollY > 1) {
+    lockPull = true;
+    pull.hidden = true;
+    pullDistance = 0;
+    return;
+  }
+  if (dy < 8 && pullDistance === 0) return;
+  if (event.cancelable) event.preventDefault();
+  pullDistance = Math.max(0, dy);
+  showPull(pullDistance >= pullThreshold ? '鬆手刷新' : '下拉刷新', pullDistance * .64);
+}, {passive:false});
+
+document.addEventListener('touchend', async event => {
+  if (event.touches.length) return;
+  const run = pullDistance >= pullThreshold && pullOrigin && !lockPull;
+  resetPull();
+  if (!run) return;
+  isPullingRefresh = true;
+  showPull('正在刷新目前畫面…');
+  try {
+    await refresh(true);
+  } finally {
+    isPullingRefresh = false;
+    pull.hidden = true;
+  }
+}, {passive:true});
+document.addEventListener('touchcancel', resetPull, {passive:true});
 
 async function start() {
   render();
@@ -575,7 +733,13 @@ async function start() {
   } catch {
     catalogError = '摄像头目录暂不可用，请在联网后重新打开。';
   }
-  cameras = catalog(defaults, s);
+  ocrProfiles = parseRegions((await savedOcrProfiles)?.entries);
+  const migrated = legacyRegions(defaults, s, ocrProfiles);
+  if (migrated.length && await saveRegions(ocrProfiles)) {
+    for (const options of migrated) delete options.roi;
+    save();
+  }
+  cameras = catalog(defaults, s, ocrProfiles);
   frames = frameStore(providers, () => ({...s, worker: s.workerEnabled ? s.worker || defaultWorker : ''}), notify);
   render();
   if ($('settings').open) manage();

@@ -1,16 +1,20 @@
 let connection;
 function db() {
   connection ??= new Promise((resolve, reject) => {
-    const request = indexedDB.open('checkpoint-view-frames', 1);
+    const request = indexedDB.open('checkpoint-view-frames', 2);
     request.onupgradeneeded = () => {
-      request.result.createObjectStore('frames', {keyPath: 'key'});
-      request.result.createObjectStore('ocr', {keyPath: 'key'});
+      for (const name of ['frames', 'ocr', 'ocr-regions']) {
+        if (!request.result.objectStoreNames.contains(name)) request.result.createObjectStore(name, {keyPath:'key'});
+      }
     };
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      request.result.onversionchange = () => { request.result.close(); connection = null; };
+      resolve(request.result);
+    };
     request.onerror = () => reject(request.error);
     request.onblocked = () => reject(Error('IndexedDB blocked'));
   });
-  return connection;
+  return connection.catch(error => { connection = null; throw error; });
 }
 
 export async function read(store, key) {
@@ -44,8 +48,9 @@ export async function put(store, value, maximum) {
       transaction.onerror = () => reject(transaction.error);
       transaction.onabort = () => reject(transaction.error);
     });
+    return true;
   } catch {
-    // Browsers may disable storage or evict the image cache.
+    return false;
   }
 }
 
