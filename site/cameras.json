@@ -1,0 +1,179 @@
+{
+  "providers": {
+    "lta": {
+      "type": "lta",
+      "endpoint": "https://api.data.gov.sg/v1/transport/traffic-images",
+      "minimumSeconds": 60
+    }
+  },
+  "cameras": [
+    {
+      "id": "lta-2701",
+      "name": "LTA · Woodlands 2701",
+      "provider": "lta",
+      "cameraId": "2701",
+      "minimumSeconds": 60,
+      "proxy": true
+    },
+    {
+      "id": "lta-2702",
+      "name": "LTA · Woodlands 2702",
+      "provider": "lta",
+      "cameraId": "2702",
+      "minimumSeconds": 60,
+      "proxy": true
+    },
+    {
+      "id": "lta-4703",
+      "name": "LTA · Tuas 4703",
+      "provider": "lta",
+      "cameraId": "4703",
+      "minimumSeconds": 60,
+      "proxy": true
+    },
+    {
+      "id": "lta-4713",
+      "name": "LTA · Tuas 4713",
+      "provider": "lta",
+      "cameraId": "4713",
+      "minimumSeconds": 60,
+      "proxy": true
+    },
+    {
+      "id": "jb2sgbsic1",
+      "name": "JB → SG · BSI",
+      "url": "https://d11n1mem5q9w3d.cloudfront.net/jb2sgbsic1.jpg",
+      "minimumSeconds": 60,
+      "proxy": false,
+      "unavailable": true
+    },
+    {
+      "id": "jb2sgedl",
+      "name": "JB → SG · EDL",
+      "url": "https://d11n1mem5q9w3d.cloudfront.net/jb2sgedl.jpg",
+      "minimumSeconds": 60,
+      "proxy": false,
+      "roi": [
+        0,
+        0,
+        45,
+        10
+      ]
+    },
+    {
+      "id": "jb2sgcw",
+      "name": "JB → SG · Causeway",
+      "url": "https://d11n1mem5q9w3d.cloudfront.net/jb2sgcw.jpg",
+      "minimumSeconds": 60,
+      "proxy": false,
+      "roi": [
+        67,
+        0,
+        33,
+        9
+      ]
+    },
+    {
+      "id": "sg2jbciq",
+      "name": "SG → JB · CIQ",
+      "url": "https://d11n1mem5q9w3d.cloudfront.net/sg2jbciq.jpg",
+      "minimumSeconds": 60,
+      "proxy": false,
+      "roi": [
+        0,
+        0,
+        45,
+        10
+      ]
+    },
+    {
+      "id": "sg2jbcw",
+      "name": "SG → JB · Causeway",
+      "url": "https://d11n1mem5q9w3d.cloudfront.net/sg2jbcw.jpg",
+      "minimumSeconds": 60,
+      "proxy": false,
+      "roi": [
+        67,
+        0,
+        33,
+        9
+      ]
+    },
+    {
+      "id": "sg2jbwoodlands",
+      "name": "SG → JB · Woodlands",
+      "url": "https://d11n1mem5q9w3d.cloudfront.net/sg2jbwoodlands.jpg",
+      "minimumSeconds": 60,
+      "proxy": false,
+      "roi": [
+        67,
+        0,
+        33,
+        9
+      ]
+    },
+    {
+      "id": "jb2sg2l",
+      "name": "JB → SG · Second Link 1",
+      "url": "https://d11n1mem5q9w3d.cloudfront.net/jb2sg2l.jpg",
+      "minimumSeconds": 60,
+      "proxy": false,
+      "roi": [
+        67,
+        0,
+        33,
+        9
+      ]
+    },
+    {
+      "id": "jb2sg2link2",
+      "name": "JB → SG · Second Link 2",
+      "url": "https://d11n1mem5q9w3d.cloudfront.net/jb2sg2link2.jpg",
+      "minimumSeconds": 60,
+      "proxy": false,
+      "unavailable": true
+    },
+    {
+      "id": "jb2sg2link",
+      "name": "JB → SG · Second Link 3",
+      "url": "https://d11n1mem5q9w3d.cloudfront.net/jb2sg2link.jpg",
+      "minimumSeconds": 60,
+      "proxy": false,
+      "unavailable": true
+    },
+    {
+      "id": "sg2jb2l",
+      "name": "SG → JB · Second Link 1",
+      "url": "https://d11n1mem5q9w3d.cloudfront.net/sg2jb2l.jpg",
+      "minimumSeconds": 60,
+      "proxy": false,
+      "roi": [
+        67,
+        0,
+        33,
+        9
+      ]
+    },
+    {
+      "id": "sg2jb2link",
+      "name": "SG → JB · Second Link 2",
+      "url": "https://d11n1mem5q9w3d.cloudfront.net/sg2jb2link.jpg",
+      "minimumSeconds": 60,
+      "proxy": false,
+      "unavailable": true
+    },
+    {
+      "id": "sg2jbtuas",
+      "name": "SG → JB · Tuas",
+      "url": "https://d11n1mem5q9w3d.cloudfront.net/sg2jbtuas.jpg",
+      "minimumSeconds": 60,
+      "proxy": false,
+      "roi": [
+        67,
+        0,
+        33,
+        9
+      ]
+    }
+  ]
+}
