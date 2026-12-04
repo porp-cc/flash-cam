@@ -331,8 +331,11 @@ try {
   }
   await cdpMobile.send('Input.dispatchTouchEvent', {type:'touchEnd', touchPoints:[]});
   await mobile.waitForFunction(() => scrollY > 70);
+  // Native fling may keep moving after touchend. Test a new gesture after the page settles.
+  await mobile.waitForTimeout(500);
   await mobile.evaluate(() => scrollTo(0,0));
   await mobile.waitForFunction(() => scrollY === 0);
+  await mobile.waitForTimeout(100);
   const pullPic = await mobile.locator('#grid .pic').first().boundingBox();
   const px = pullPic.x + pullPic.width / 2;
   const py = pullPic.y + 32;
