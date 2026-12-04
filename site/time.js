@@ -1,10 +1,16 @@
 const HOUR = 3600000;
-const TIME = String.raw`[ T,]+(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*[ ,]+)?(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?(?![\d:])`;
+// OCR often drops the space before the weekday or misreads it (Fr1, Tri), so any short word may sit there.
+const WORD = String.raw`[ T,]*(?:[A-Za-z][A-Za-z0-9]{1,8}[ ,]+)?`;
+const TIME = WORD + String.raw`(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?(?![\d:])`;
+// Last resort when noise filtering also removed the separators: digits split only by spaces.
+const LOOSE_TIME = WORD + String.raw`(\d{1,2})[: ](\d{2})(?:[: ](\d{2}))?(?![\d:])`;
 const patterns = [
   [new RegExp(String.raw`\b(20\d{2})[-/. ](\d{1,2})[-/. ](\d{1,2})` + TIME, 'gi'), 'ymd'],
   [new RegExp(String.raw`\b(\d{1,2})[-/.](\d{1,2})[-/.](20\d{2})` + TIME, 'gi'), 'dmy'],
   [new RegExp(String.raw`\b(\d{1,2})[-/ .]([a-z]{3,9})[-/ .](20\d{2})` + TIME, 'gi'), 'named'],
-  [new RegExp(String.raw`\b([a-z]{3,9})[-/ .](\d{1,2}),?[-/ .](20\d{2})` + TIME, 'gi'), 'month-first']
+  [new RegExp(String.raw`\b([a-z]{3,9})[-/ .](\d{1,2}),?[-/ .](20\d{2})` + TIME, 'gi'), 'month-first'],
+  [new RegExp(String.raw`\b(20\d{2})[-/. ](\d{1,2})[-/. ](\d{1,2})` + LOOSE_TIME, 'gi'), 'ymd'],
+  [new RegExp(String.raw`\b(\d{1,2})[-/. ](\d{1,2})[-/. ](20\d{2})` + LOOSE_TIME, 'gi'), 'dmy']
 ];
 const months = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ');
 

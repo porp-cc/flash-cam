@@ -16,13 +16,149 @@ function getEngine() {
           document.head.append(script);
         });
       }
-      return globalThis.Tesseract.createWorker('eng', 1, {
+      const worker = await globalThis.Tesseract.createWorker('eng', 1, {
         workerPath: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js'
       });
+      // Camera clocks are one line of digits, separators, and weekday, month or AM/PM letters.
+      await worker.setParameters({
+        tessedit_pageseg_mode: '7',
+        tessedit_char_whitelist: '0123456789-/:., ADFJMNOPSTWabcdeghilnoprtuvy'
+      });
+      return worker;
     })();
     engine.catch(() => { engine = null; });
   }
   return engine;
+}
+
+// Overlays sit in a corner: top-left (Beat the Jam), top-right (LTA via Beat the Jam), or along the bottom.
+const DEFAULT_REGIONS = [[0, 0, 42, 8], [58, 0, 42, 8], [0, 92, 50, 8], [50, 92, 50, 8]];
+
+function crop(bitmap, [left, top, width, height]) {
+  const x = Math.floor(bitmap.width * left / 100);
+  const y = Math.floor(bitmap.height * top / 100);
+  const w = Math.max(1, Math.min(bitmap.width - x, Math.ceil(bitmap.width * width / 100)));
+  const h = Math.max(1, Math.min(bitmap.height - y, Math.ceil(bitmap.height * height / 100)));
+  // Enlarge smoothly before thresholding: small clocks (about 13 px tall) keep cleaner glyph edges.
+  const k = Math.max(1, Math.min(4, Math.round(1400 / w)));
+  const canvas = document.createElement('canvas');
+  canvas.width = w * k;
+  canvas.height = h * k;
+  const context = canvas.getContext('2d', {willReadFrequently: true});
+  context.imageSmoothingEnabled = true;
+  context.imageSmoothingQuality = 'high';
+  context.drawImage(bitmap, x, y, w, h, 0, 0, canvas.width, canvas.height);
+  return {w: canvas.width, h: canvas.height, k, data: context.getImageData(0, 0, canvas.width, canvas.height).data};
+}
+
+// Black text on white, enlarged so the digits are big enough for Tesseract.
+function render({w, h}, ink) {
+  const small = document.createElement('canvas');
+  small.width = w;
+  small.height = h;
+  const smallContext = small.getContext('2d');
+  const image = smallContext.createImageData(w, h);
+  for (let i = 0; i < w * h; i++) {
+    const value = ink[i] ? 0 : 255;
+    image.data[i * 4] = image.data[i * 4 + 1] = image.data[i * 4 + 2] = value;
+    image.data[i * 4 + 3] = 255;
+  }
+  smallContext.putImageData(image, 0, 0);
+  const scale = Math.min(4, Math.max(1, 1400 / w));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.ceil(w * scale);
+  canvas.height = Math.ceil(h * scale);
+  const context = canvas.getContext('2d');
+  context.imageSmoothingEnabled = true;
+  context.imageSmoothingQuality = 'high';
+  context.drawImage(small, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+
+function bright(area, threshold) {
+  const ink = new Uint8Array(area.w * area.h);
+  for (let i = 0; i < ink.length; i++) {
+    const d = area.data;
+    ink[i] = d[i * 4] * .299 + d[i * 4 + 1] * .587 + d[i * 4 + 2] * .114 > threshold ? 1 : 0;
+  }
+  return ink;
+}
+
+// Night scenes put dotted lights behind the clock. Keep bright blobs sized like characters,
+// plus (when `band`) the small separators that sit on the same line as those characters.
+function glyphs(area, threshold, band, imageWidth, imageHeight) {
+  const {w, h} = area;
+  const on = bright(area, threshold);
+  const label = new Int32Array(w * h).fill(-1);
+  const parts = [];
+  const stack = [];
+  for (let start = 0; start < on.length; start++) {
+    if (!on[start] || label[start] >= 0) continue;
+    const id = parts.length;
+    const part = {pixels: [], x0: w, x1: 0, y0: h, y1: 0};
+    label[start] = id;
+    stack.push(start);
+    while (stack.length) {
+      const p = stack.pop();
+      part.pixels.push(p);
+      const px = p % w;
+      const py = (p / w) | 0;
+      part.x0 = Math.min(part.x0, px); part.x1 = Math.max(part.x1, px);
+      part.y0 = Math.min(part.y0, py); part.y1 = Math.max(part.y1, py);
+      for (const q of [px > 0 ? p - 1 : -1, px < w - 1 ? p + 1 : -1, py > 0 ? p - w : -1, py < h - 1 ? p + w : -1]) {
+        if (q >= 0 && on[q] && label[q] < 0) {
+          label[q] = id;
+          stack.push(q);
+        }
+      }
+    }
+    parts.push(part);
+  }
+  const minHeight = imageHeight * .012;
+  const maxHeight = imageHeight * .06;
+  const maxWidth = imageWidth * .06;
+  const sized = part => {
+    const height = part.y1 - part.y0 + 1;
+    return height >= minHeight && height <= maxHeight && part.x1 - part.x0 + 1 <= maxWidth;
+  };
+  const characters = parts.filter(sized);
+  if (!characters.length) return null;
+  const middle = characters.map(part => (part.y0 + part.y1) / 2).sort((a, b) => a - b)[characters.length >> 1];
+  const size = characters.map(part => part.y1 - part.y0 + 1).sort((a, b) => a - b)[characters.length >> 1];
+  const ink = new Uint8Array(w * h);
+  for (const part of parts) {
+    const onLine = Math.abs((part.y0 + part.y1) / 2 - middle) < size * .6;
+    const keep = band
+      ? (sized(part) && onLine) || (part.y0 >= middle - size * .75 && part.y1 <= middle + size * .75 &&
+        part.y1 - part.y0 + 1 <= size && part.x1 - part.x0 + 1 <= size * 1.2 && part.pixels.length >= 2)
+      : sized(part);
+    if (keep) for (const p of part.pixels) ink[p] = 1;
+  }
+  return ink;
+}
+
+// Cheapest first; stop at the first reading that parses as a date and time.
+const ATTEMPTS = [
+  (area) => bright(area, 160),
+  (area) => bright(area, 190),
+  (area, width, height) => glyphs(area, 180, true, width, height),
+  (area, width, height) => glyphs(area, 160, true, width, height),
+  (area, width, height) => glyphs(area, 215, false, width, height),
+  (area, width, height) => glyphs(area, 200, false, width, height),
+  (area, width, height) => glyphs(area, 175, false, width, height)
+];
+
+// Beat the Jam swaps an offline camera for a black "CAM DOWN" card; there is no clock to read.
+function offline(bitmap) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 48;
+  const context = canvas.getContext('2d', {willReadFrequently: true});
+  context.drawImage(bitmap, 0, 0, 64, 48);
+  const data = context.getImageData(0, 0, 64, 48).data;
+  let dark = 0;
+  for (let i = 0; i < data.length; i += 4) if (data[i] + data[i + 1] + data[i + 2] < 45) dark++;
+  return dark / (64 * 48) > .82;
 }
 
 export function readStamp(key, blob, customRoi, stillRelevant) {
@@ -32,25 +168,25 @@ export function readStamp(key, blob, customRoi, stillRelevant) {
     let bitmap;
     try {
       bitmap = await createImageBitmap(blob);
+      if (offline(bitmap)) return {error: '攝影機離線'};
       const worker = await getEngine();
-      const regions = customRoi ? [customRoi] : [[0, 0, 65, 12], [55, 0, 45, 12], [0, 0, 100, 25], [0, 75, 100, 25], [0, 0, 100, 100]];
-      const canvas = document.createElement('canvas');
-      for (const [left, top, width, height] of regions) {
-        const x = Math.floor(bitmap.width * left / 100);
-        const y = Math.floor(bitmap.height * top / 100);
-        const w = Math.max(1, Math.min(bitmap.width - x, Math.ceil(bitmap.width * width / 100)));
-        const h = Math.max(1, Math.min(bitmap.height - y, Math.ceil(bitmap.height * height / 100)));
-        const scale = Math.min(3, Math.max(1, 1150 / w));
-        canvas.width = Math.ceil(w * scale);
-        canvas.height = Math.ceil(h * scale);
-        const context = canvas.getContext('2d');
-        context.filter = 'grayscale(1) contrast(1.45)';
-        context.drawImage(bitmap, x, y, w, h, 0, 0, canvas.width, canvas.height);
-        const {data} = await worker.recognize(canvas);
-        const stamp = parseStamp(data.text);
-        if (stamp !== null) return {stamp};
+      // A misread digit can still form a valid date (04/12 read as 01/02). Keep looking for a reading
+      // near the device clock; fall back to the first valid one only if nothing closer turns up.
+      let fallback = null;
+      for (const region of customRoi ? [customRoi] : DEFAULT_REGIONS) {
+        const area = crop(bitmap, region);
+        for (const attempt of ATTEMPTS) {
+          if (!stillRelevant()) return null;
+          const ink = attempt(area, bitmap.width * area.k, bitmap.height * area.k);
+          if (!ink) continue;
+          const {data} = await worker.recognize(render(area, ink));
+          const stamp = parseStamp(data.text);
+          if (stamp === null) continue;
+          if (Math.abs(Date.now() - stamp) < 6 * 3600000) return {stamp};
+          fallback ??= stamp;
+        }
       }
-      return {error: '时间戳解析失败'};
+      return fallback !== null ? {stamp: fallback} : {error: '时间戳解析失败'};
     } catch {
       const previous = engine;
       engine = null;
@@ -65,4 +201,3 @@ export function readStamp(key, blob, customRoi, stillRelevant) {
   void task.finally(() => pending.delete(key));
   return task;
 }
-

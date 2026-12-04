@@ -28,6 +28,7 @@ export function frameIssue(frame) {
   }
   const error = frame.ocrError;
   if (!error) return null;
+  if (error.includes('離線')) return {label:'攝影機離線',detail:'圖源目前顯示「CAM DOWN」佔位畫面，這支攝影機暫時沒有影像。'};
   if (error.includes('解析')) return {label:'時間戳解析失敗',detail:'在原圖或所選區域中，找不到可辨識的日期和時間。可能是區域選錯、字太小、日期格式不同，或圖源沒有內嵌時間。'};
   if (error.includes('CORS')) return {label:'圖片限制讀取',detail:'來源允許顯示圖片，但沒有開放瀏覽器讀取像素，無法執行 OCR。'};
   return {label:error,detail:'辨識程式暫時無法執行，畫面仍可查看。'};

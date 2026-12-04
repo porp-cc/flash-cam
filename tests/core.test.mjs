@@ -165,3 +165,14 @@ test('timestamp warnings explain a future stamp, with silence for a marked sourc
   assert.match(frameIssue(future).detail,/快超過 1 分鐘/);
   assert.equal(frameIssue({ocrError:'时间戳解析失败',camera:{useLastModified:true}}),null);
 });
+
+test('camera clocks survive common OCR misreads', async () => {
+  const {parseStamp} = await import('../site/time.js');
+  const at = (y, mo, d, h, mi, se = 0) => Date.UTC(y, mo - 1, d, h, mi, se) - 8 * 3600000;
+  assert.equal(parseStamp('04-12-2026 Fri 20:21:20 Toe'), at(2026, 12, 4, 20, 21, 20));
+  assert.equal(parseStamp('04-12-2026Tri 20:21:20 - 7 el'), at(2026, 12, 4, 20, 21, 20));
+  assert.equal(parseStamp('04-12-2026 Fr1 20:10:55'), at(2026, 12, 4, 20, 10, 55));
+  assert.equal(parseStamp('oll 04/12/2026 20:21'), at(2026, 12, 4, 20, 21));
+  assert.equal(parseStamp('04 12 2026 Fri 20 14 22'), at(2026, 12, 4, 20, 14, 22));
+  for (const noise of ['fl, je RD Cal ae', 'So', '12-2085 Fr 20:19:20']) assert.equal(parseStamp(noise), null);
+});
