@@ -1,3 +1,6 @@
+import {ocrBackupRequest} from './ocr-backup.js';
+export {OcrBackup} from './ocr-backup.js';
+
 const MAX_BYTES = 8 * 1024 * 1024;
 const FORMATS = new Map([
   ['image/jpeg', 'jpeg'], ['image/png', 'png'], ['image/webp', 'webp'], ['image/gif', 'gif']
@@ -58,6 +61,9 @@ export default {
     const approved = (env.ALLOWED_ORIGINS || '').split(',').map(item => item.trim()).includes(origin);
     const reply = (status, message, headers = {}) => cors(new Response(message, {status, headers: {'Cache-Control': 'no-store', ...headers}}), approved ? origin : null);
     if (!approved) return reply(403, 'Origin not allowed');
+    if (new URL(request.url).pathname === '/ocr-backup') {
+      return cors(await ocrBackupRequest(request, env), origin);
+    }
     if (request.method !== 'GET' && request.method !== 'OPTIONS') return reply(405, 'Method not allowed', {Allow: 'GET, OPTIONS'});
     let allowlist;
     try {
