@@ -40,6 +40,7 @@ if (location.protocol === "file:") {
     <h3>偏好</h3>
     <div class="row"><label>主题 <select id="theme" aria-label="主题"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label><label>刷新 <select id="interval" aria-label="刷新间隔"><option value="0">手动</option><option value="30">30 秒</option><option value="60">60 秒</option><option value="120">120 秒</option></select></label></div>
     <form id="worker-form" class="row"><label class="grow">Cloudflare Worker 地址 <input id="worker" type="url" placeholder="https://…workers.dev/"></label><button>保存地址</button></form>
+    <label class="row"><input type="checkbox" id="worker-enabled"> 使用 Worker 讀取授權圖源</label>
     <div class="row"><button id="export">导出设置</button><button id="import">导入设置</button><input type="file" id="file" accept=".json,application/json" hidden></div>
     <p id="notice" role="status"></p>
     <a href="https://data.gov.sg/datasets/d_6cdb6b405b25aaaacbaf7689bcc6fae0/view" target="_blank" rel="noopener noreferrer">LTA Traffic Images · data.gov.sg</a>
@@ -52,8 +53,12 @@ if (location.protocol === "file:") {
     <label id="url-field">HTTPS 图片地址 <input id="camera-url" type="url"></label>
     <label id="route-field"><input id="camera-proxy" type="checkbox"> 允许通过已配置的 Worker 读取（须取得图源许可）</label>
     <label id="rate-field">最短刷新秒数 <input id="camera-rate" type="number" value="60" min="30" max="86400" step="1" required></label>
-    <fieldset><legend>OCR 区域（占原图的百分比，可留空）</legend>
-      <div class="roi"><label>左 <input id="roi-x" type="number" min="0" max="100" step="any"></label><label>上 <input id="roi-y" type="number" min="0" max="100" step="any"></label><label>宽 <input id="roi-w" type="number" min="0.1" max="100" step="any"></label><label>高 <input id="roi-h" type="number" min="0.1" max="100" step="any"></label></div>
+    <fieldset><legend>OCR 时间戳区域</legend>
+      <p class="roi-help">在原图上拖曳框住日期和时间。留空时自动寻找。</p>
+      <div class="row"><button id="roi-load" type="button">載入原圖</button><button id="roi-clear" type="button">清除選取</button></div>
+      <div id="roi-stage" class="roi-stage" hidden><img id="roi-image" alt="可框選時間戳的 CCTV 原圖" draggable="false"><div id="roi-box" class="roi-box" hidden></div></div>
+      <div id="roi-status" role="status"></div>
+      <details id="roi-fields"><summary>手動微調（百分比）</summary><div class="roi"><label>左 <input id="roi-x" type="number" min="0" max="100" step="any"></label><label>上 <input id="roi-y" type="number" min="0" max="100" step="any"></label><label>宽 <input id="roi-w" type="number" min="0.1" max="100" step="any"></label><label>高 <input id="roi-h" type="number" min="0.1" max="100" step="any"></label></div></details>
     </fieldset>
     <p id="editor-error" role="alert"></p><button>保存图源</button>
   </form>

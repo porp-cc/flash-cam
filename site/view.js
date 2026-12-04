@@ -19,7 +19,7 @@ export function button(label, action, title = '') {
   return element;
 }
 
-export function makePicture(camera, tab, settings, persist, sync, swipe) {
+export function makePicture(camera, tab, slot, settings, persist, sync, swipe) {
   const wrap = node('div', 'pic');
   const img = new Image();
   img.alt = camera.name;
@@ -29,12 +29,11 @@ export function makePicture(camera, tab, settings, persist, sync, swipe) {
   const error = node('span', 'image-error');
   error.hidden = true;
   wrap.append(img, age, error);
-  const key = zoomKey(tab, camera.id);
+  const key = zoomKey(tab, slot);
   const read = () => settings.zoom[key] || {z: 1, x: 0, y: 0, last: {z: 2, x: 0, y: 0}};
   let entry;
   let lastTap;
   let firstPoint;
-  let moved;
   let multiple;
   let painted;
   const pointers = new Map();
@@ -80,11 +79,10 @@ export function makePicture(camera, tab, settings, persist, sync, swipe) {
   }
 
   wrap.onpointerdown = event => {
-    if (event.button !== 0 || pointers.size >= 2) return;
+    if (event.pointerType === 'touch' || event.button !== 0 || pointers.size >= 2) return;
     const point = {x: event.clientX, y: event.clientY};
     if (!pointers.size) {
       firstPoint = point;
-      moved = false;
       multiple = false;
     } else multiple = true;
     pointers.set(event.pointerId, point);
@@ -93,7 +91,6 @@ export function makePicture(camera, tab, settings, persist, sync, swipe) {
   wrap.onpointermove = event => {
     if (!pointers.has(event.pointerId)) return;
     const point = {x: event.clientX, y: event.clientY};
-    if (Math.hypot(point.x - firstPoint.x, point.y - firstPoint.y) > 8) moved = true;
     const before = metric();
     pointers.set(event.pointerId, point);
     const after = metric();
@@ -108,14 +105,74 @@ export function makePicture(camera, tab, settings, persist, sync, swipe) {
       swipe(dx < 0 ? 1 : -1);
       return;
     }
-    if (event.pointerType === 'mouse' || moved) return;
-    const now = performance.now();
-    if (lastTap && now - lastTap.time < 300 && Math.hypot(dx + firstPoint.x - lastTap.x, dy + firstPoint.y - lastTap.y) < 30) {
-      toggle();
-      lastTap = null;
-    } else lastTap = {time: now, x: event.clientX, y: event.clientY};
+
   };
   wrap.onpointercancel = wrap.onlostpointercapture = event => pointers.delete(event.pointerId);
+  let touchStart;
+  let previousTouch;
+  let touchDirection;
+  let multiTouch = false;
+
+  function touchMetric(touches) {
+    const a = touches[0];
+    const b = touches[1];
+    if (!a) return null;
+    if (!b) return {x: a.clientX, y: a.clientY, distance: 0};
+    return {x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2,
+      distance: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)};
+  }
+
+  wrap.addEventListener('touchstart', event => {
+    const next = touchMetric(event.touches);
+    if (!touchStart) {
+      touchStart = next;
+      touchDirection = '';
+      multiTouch = false;
+    }
+    multiTouch ||= event.touches.length > 1;
+    previousTouch = next;
+  }, {passive: true});
+
+  wrap.addEventListener('touchmove', event => {
+    const next = touchMetric(event.touches);
+    if (!touchStart || !previousTouch || !next) return;
+    if (next.distance && previousTouch.distance) {
+      if (event.cancelable) event.preventDefault();
+      zoomAt(read().z * next.distance / previousTouch.distance, previousTouch, next);
+    } else if (!multiTouch) {
+      const dx = next.x - touchStart.x;
+      const dy = next.y - touchStart.y;
+      if (!touchDirection && Math.hypot(dx, dy) > 6) touchDirection = Math.abs(dx) > Math.abs(dy) * 1.2 ? 'x' : 'y';
+      if (read().z > 1 && (swipe || touchDirection === 'x')) {
+        zoomAt(read().z, previousTouch, swipe ? next : {...next, y: previousTouch.y});
+      }
+    }
+    previousTouch = next;
+  }, {passive: false});
+
+  wrap.addEventListener('touchend', event => {
+    if (event.touches.length) {
+      previousTouch = touchMetric(event.touches);
+      return;
+    }
+    const start = touchStart;
+    const finish = touchMetric(event.changedTouches);
+    touchStart = previousTouch = null;
+    if (!start || !finish || multiTouch) return;
+    const dx = finish.x - start.x;
+    const dy = finish.y - start.y;
+    if (swipe && read().z === 1 && Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      swipe(dx < 0 ? 1 : -1);
+    } else if (Math.hypot(dx, dy) < 12) {
+      const now = performance.now();
+      if (lastTap && now - lastTap.time < 300 && Math.hypot(finish.x - lastTap.x, finish.y - lastTap.y) < 30) {
+        toggle();
+        lastTap = null;
+      } else lastTap = {...finish, time: now};
+    }
+  }, {passive: true});
+
+  wrap.addEventListener('touchcancel', () => { touchStart = previousTouch = lastTap = null; }, {passive: true});
   wrap.addEventListener('wheel', event => {
     event.preventDefault();
     zoomAt(read().z * (event.deltaY < 0 ? 1.15 : 1 / 1.15), {x: event.clientX, y: event.clientY});

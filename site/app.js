@@ -1,4 +1,4 @@
-import {ALL, activeIds, catalog, https, loadSettings, normalize, renameGroup, roi, saveSettings, zoomKey} from './model.js';
+import {ALL, activeIds, catalog, deleteGroup, entryCamera, entrySlot, https, listEntries, loadSettings, normalize, removeListEntry, renameGroup, roi, saveSettings, toggleList, visibleLists, zoomKey} from './model.js';
 import {frameStore} from './frames.js';
 import {button, makePicture, node} from './view.js';
 
@@ -10,7 +10,8 @@ let defaults = [];
 let cameras = new Map();
 let frames;
 let catalogError = '';
-let fullId;
+let defaultWorker = '';
+let fullLocation;
 let fullView;
 let dragging;
 let generation = 0;
@@ -40,17 +41,26 @@ function deferSave() {
 addEventListener('pagehide', save);
 
 function sync(id, key) {
-  for (const view of [cards.get(id)?.view, fullId === id ? fullView : null]) {
-    if (view?.key === key) view.paint();
-  }
+  cards.get(key)?.view.paint();
+  if (fullView?.key === key) fullView.paint();
+}
+
+function sourceTag(camera) {
+  if (!['cp', 'btj'].includes(camera.source)) return null;
+  const badge = node('small', 'source-tag', camera.source);
+  badge.title = camera.source === 'cp' ? 'Checkpoint · LTA' : 'Beat the Jam';
+  return badge;
 }
 
 function notify(id) {
   const camera = cameras.get(id);
   if (!camera) return;
   const entry = frames.get(camera);
-  cards.get(id)?.view.update(entry);
-  if (id === fullId) fullView?.update(entry);
+  for (const card of cards.values()) {
+    if (card.id === id) card.view.update(entry);
+  }
+  if (id === fullLocation?.id) fullView?.update(entry);
+  if (editing?.id === id && $('editor').open && entry.src && !$('roi-image').hasAttribute('src')) showRoiImage(entry.src);
   const thumb = thumbnails.get(id);
   if (thumb && thumb.dataset.current !== (entry.src || '')) {
     thumb.dataset.current = entry.src || '';
@@ -60,18 +70,21 @@ function notify(id) {
 }
 
 function drawTabs() {
+  const selected = visibleLists(s);
   const tabs = [ALL, ...Object.keys(s.groups)].map(name => {
     const tab = button(name, () => {
-      s.tab = name;
+      toggleList(s, name);
       save();
       render();
       refresh();
     });
-    tab.setAttribute('aria-current', String(s.tab === name));
+    tab.setAttribute('aria-pressed', String(selected.includes(name)));
     return tab;
   });
+  const scroll = $('tabs').scrollLeft;
   $('tabs').replaceChildren(...tabs);
-  const current = $('tabs').querySelector('[aria-current=true]');
+  $('tabs').scrollLeft = scroll;
+  const current = tabs.find(tab => tab.textContent === s.tab);
   if (current) {
     const nav = $('tabs');
     if (current.offsetLeft < nav.scrollLeft || current.offsetLeft + current.offsetWidth > nav.scrollLeft + nav.clientWidth) {
@@ -88,37 +101,53 @@ function render() {
   if (s.theme === 'system') delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = s.theme;
 
-  const ids = activeIds(s, cameras);
-  const active = new Set(ids);
-  for (const [id, card] of cards) {
-    if (!active.has(id) || card.tab !== s.tab || card.revision !== viewRevision) {
-      card.article.remove();
-      cards.delete(id);
+  const scopes = visibleLists(s);
+  const wanted = new Set();
+  const items = [];
+  for (const scope of scopes) {
+    const group = listEntries(scope, s, cameras);
+    if (scopes.length > 1) items.push(node('h2', 'group-heading', scope));
+    if (!group.length) {
+      items.push(node('p', 'empty', catalogError || '清单为空。在设置中选择摄像头。'));
+      continue;
+    }
+    for (const entry of group) {
+      const id = entryCamera(entry);
+      const slot = entrySlot(entry);
+      const key = zoomKey(scope, slot);
+      wanted.add(key);
+      let card = cards.get(key);
+      if (!card || card.revision !== viewRevision) {
+        const camera = cameras.get(id);
+        const article = node('article');
+        const info = node('div', 'info');
+        const name = node('b', '', camera.name);
+        name.title = camera.name;
+        const view = makePicture(camera, scope, slot, s, deferSave, sync);
+        const badge = sourceTag(camera);
+        info.append(name);
+        if (badge) info.append(badge);
+        info.append(button('1×', view.reset, '重置缩放'), button('⛶', () => openFull(scope, entry), '全屏预览'));
+        article.append(view.wrap, info);
+        card = {id, article, view, revision: viewRevision};
+        cards.set(key, card);
+        if (frames) view.update(frames.get(camera));
+      }
+      items.push(card.article);
     }
   }
-  $('grid').querySelector('.empty')?.remove();
-  const items = ids.map(id => {
-    if (cards.has(id)) return cards.get(id).article;
-    const camera = cameras.get(id);
-    const article = node('article');
-    const info = node('div', 'info');
-    const name = node('b', '', camera.name);
-    name.title = camera.name;
-    const view = makePicture(camera, s.tab, s, deferSave, sync);
-    info.append(name, button('1×', view.reset, '重置缩放'), button('⛶', () => openFull(id), '全屏预览'));
-    article.append(view.wrap, info);
-    cards.set(id, {article, view, tab: s.tab, revision: viewRevision});
-    notify(id);
-    return article;
-  });
-  if (items.length) {
-    for (const [index, article] of items.entries()) {
-      if ($('grid').children[index] !== article) $('grid').insertBefore(article, $('grid').children[index] || null);
-    }
-  } else {
-    $('grid').append(node('p', 'empty', catalogError || '清单为空。在设置中选择摄像头。'));
+  for (const key of cards.keys()) {
+    if (!wanted.has(key)) cards.delete(key);
   }
-  if ($('full').open && !active.has(fullId)) $('full').close();
+  const grid = $('grid');
+  const keep = new Set(items);
+  for (const child of [...grid.children]) {
+    if (!keep.has(child)) child.remove();
+  }
+  for (const [index, item] of items.entries()) {
+    if (grid.children[index] !== item) grid.insertBefore(item, grid.children[index] || null);
+  }
+  if ($('full').open && !wanted.has(fullView?.key)) $('full').close();
 }
 
 function refresh(force = false) {
@@ -130,28 +159,34 @@ function refresh(force = false) {
   }
 }
 
-function openFull(id) {
-  fullId = id;
+function openFull(scope, entry) {
+  const id = entryCamera(entry);
+  const slot = entrySlot(entry);
   const camera = cameras.get(id);
   if (!camera) return;
-  const ids = activeIds(s, cameras);
+  fullLocation = {scope, id, slot};
+  const images = listEntries(scope, s, cameras);
   $('full-name').textContent = camera.name;
-  $('prev').disabled = $('next').disabled = ids.length < 2;
-  fullView = makePicture(camera, s.tab, s, deferSave, sync, stepFull);
+  $('prev').disabled = $('next').disabled = images.length < 2;
+  fullView = makePicture(camera, scope, slot, s, deferSave, sync, stepFull);
   $('full-pic').replaceChildren(fullView.wrap);
   notify(id);
   if (!$('full').open) $('full').showModal();
 }
 
 function stepFull(direction) {
-  const ids = activeIds(s, cameras);
-  if (ids.length > 1) openFull(ids[(ids.indexOf(fullId) + direction + ids.length) % ids.length]);
+  if (!fullLocation) return;
+  const {scope, slot} = fullLocation;
+  const images = listEntries(scope, s, cameras);
+  if (images.length < 2) return;
+  const index = images.findIndex(entry => entrySlot(entry) === slot);
+  openFull(scope, images[(index + direction + images.length) % images.length]);
 }
 $('prev').onclick = () => stepFull(-1);
 $('next').onclick = () => stepFull(1);
 $('exit').onclick = () => $('full').close();
 $('full-reset').onclick = () => fullView?.reset();
-$('full').onclose = () => { fullId = fullView = null; $('full-pic').replaceChildren(); };
+$('full').onclose = () => { fullLocation = fullView = null; $('full-pic').replaceChildren(); };
 $('full').onkeydown = event => {
   if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
     event.preventDefault();
@@ -162,24 +197,39 @@ $('full').onkeydown = event => {
 function orderGroup() {
   const group = $('group').value;
   const ids = s.groups[group] || [];
-  $('order').replaceChildren(...ids.map((id, index) => {
+  $('order').replaceChildren(...ids.map((entry, index) => {
+    const id = entryCamera(entry);
+    const slot = entrySlot(entry);
     const item = node('li');
-    const row = node('div', 'row');
+    const row = node('div', 'row order-controls');
     const name = cameras.get(id)?.name || id;
+    const number = ids.slice(0, index + 1).filter(item => entryCamera(item) === id).length;
+    const label = number > 1 ? name + ' · 副本 ' + number : name;
     const up = button('↑', () => move(index, index - 1), name + ' 上移');
     const down = button('↓', () => move(index, index + 1), name + ' 下移');
     up.disabled = index === 0;
     down.disabled = index === ids.length - 1;
-    row.append(node('span', '', name), up, down);
+    const copy = button('加副本', () => {
+      ids.splice(index + 1, 0, {id, slot: 'copy:' + crypto.randomUUID()});
+      updateOrder();
+    }, '加副本 ' + label);
+    copy.disabled = !cameras.has(id) || Boolean(cameras.get(id).unavailable);
+    const remove = button('移除', () => {
+      removeListEntry(s, group, entry);
+      updateOrder();
+      const check = thumbnails.get(id)?.closest('.source')?.querySelector('input');
+      if (check) check.checked = ids.some(item => entryCamera(item) === id);
+    }, '移除 ' + label);
+    row.append(node('span', '', label), up, down, copy, remove);
     item.append(row);
     item.draggable = true;
     item.ondragstart = event => {
-      dragging = id;
+      dragging = slot;
       event.dataTransfer.effectAllowed = 'move';
-      event.dataTransfer.setData('text/plain', id);
+      event.dataTransfer.setData('text/plain', slot);
     };
     item.ondragover = event => {
-      if (dragging && dragging !== id) {
+      if (dragging && dragging !== slot) {
         event.preventDefault();
         item.dataset.over = 'true';
       }
@@ -188,7 +238,7 @@ function orderGroup() {
     item.ondragend = () => { dragging = null; delete item.dataset.over; };
     item.ondrop = event => {
       event.preventDefault();
-      const from = ids.indexOf(dragging);
+      const from = ids.findIndex(item => entrySlot(item) === dragging);
       if (from !== -1) move(from, index);
       dragging = null;
     };
@@ -198,6 +248,10 @@ function orderGroup() {
   function move(from, to) {
     if (to < 0 || to >= ids.length || from === to) return;
     ids.splice(to, 0, ids.splice(from, 1)[0]);
+    updateOrder();
+  }
+
+  function updateOrder() {
     save();
     orderGroup();
     render();
@@ -225,7 +279,7 @@ function drawCatalog() {
   }, {root: $('settings'), rootMargin: '120px'});
   thumbObserver = observer;
   $('catalog').replaceChildren(...Array.from(cameras.values(), camera => {
-    if (camera.unavailable && !ids?.includes(camera.id)) return null;
+    if (camera.unavailable && !ids?.some(entry => entryCamera(entry) === camera.id)) return null;
     const item = node('div', 'source');
     const img = new Image();
     img.className = 'thumb';
@@ -234,12 +288,12 @@ function drawCatalog() {
     const label = node('label');
     const check = document.createElement('input');
     check.type = 'checkbox';
-    check.checked = ids?.includes(camera.id) || false;
+    check.checked = ids?.some(entry => entryCamera(entry) === camera.id) || false;
     check.disabled = !ids || (camera.unavailable && !check.checked);
     check.onchange = () => {
-      const index = ids.indexOf(camera.id);
-      if (check.checked && index < 0) ids.push(camera.id);
-      if (!check.checked && index >= 0) ids.splice(index, 1);
+      const matches = ids.filter(entry => entryCamera(entry) === camera.id);
+      if (check.checked && matches.length === 0) ids.push(camera.id);
+      if (!check.checked) for (const entry of matches) removeListEntry(s, group, entry);
       save();
       orderGroup();
       render();
@@ -247,6 +301,8 @@ function drawCatalog() {
     };
     label.append(check, camera.name);
     const tools = node('div', 'row');
+    const badge = sourceTag(camera);
+    if (badge) tools.append(badge);
     tools.append(button('编辑', () => editCamera(camera), '编辑 ' + camera.name), button('删除', () => removeCamera(camera), '删除 ' + camera.name));
     item.append(img, label, tools);
     thumbnails.set(camera.id, img);
@@ -265,6 +321,8 @@ function manage(group = s.tab) {
   $('theme').value = s.theme;
   $('interval').value = String(s.interval);
   $('worker').value = s.worker;
+  $('worker-enabled').checked = s.workerEnabled;
+  $('worker').placeholder = defaultWorker ? '預設 ' + new URL(defaultWorker).hostname : 'https://…workers.dev/';
   orderGroup();
   drawCatalog();
 }
@@ -285,15 +343,103 @@ function removeCamera(camera) {
     s.deleted.push(camera.id);
     delete s.overrides[camera.id];
   }
-  for (const ids of Object.values(s.groups)) {
-    const index = ids.indexOf(camera.id);
-    if (index >= 0) ids.splice(index, 1);
+  for (const [group, entries] of Object.entries(s.groups)) {
+    for (const entry of entries.filter(item => entryCamera(item) === camera.id)) removeListEntry(s, group, entry);
   }
-  for (const tab of [ALL, ...Object.keys(s.groups)]) delete s.zoom[zoomKey(tab, camera.id)];
+  delete s.zoom[zoomKey(ALL, camera.id)];
   cameraChanged($('group').value);
 }
 
 let editing;
+let roiStart;
+let roiPointer;
+const roiImage = $('roi-image');
+const roiStage = $('roi-stage');
+
+function paintRoi(area = roi(roiFields.map(field => Number($('roi-' + field).value)))) {
+  const box = $('roi-box');
+  box.hidden = !area;
+  if (!area) return;
+  const [x, y, width, height] = area;
+  Object.assign(box.style, {left: x + '%', top: y + '%', width: width + '%', height: height + '%'});
+}
+
+function showRoiImage(src) {
+  roiStage.hidden = true;
+  $('roi-status').textContent = '正在载入原图…';
+  roiImage.src = src;
+}
+
+roiImage.onload = () => {
+  roiStage.hidden = false;
+  $('roi-status').textContent = roiImage.naturalWidth + ' × ' + roiImage.naturalHeight;
+  paintRoi();
+};
+roiImage.onerror = () => {
+  roiStage.hidden = true;
+  $('roi-status').textContent = '无法载入原图，请确认摄像头地址后重试。';
+};
+
+function loadRoi() {
+  const url = https($('camera-url').value);
+  if (editing && frames && (!url || url === editing.url)) {
+    const camera = editing;
+    const frame = frames.get(camera);
+    if (frame.src) showRoiImage(frame.src);
+    else {
+      $('roi-status').textContent = '正在载入原图…';
+      void frames.request(camera, {preview: true, eligible: () => $('editor').open && editing === camera}).then(result => {
+        if (!$('editor').open || editing !== camera || roiImage.hasAttribute('src')) return;
+        if (result.src) showRoiImage(result.src);
+        else $('roi-status').textContent = '暂无可用画面，请稍后重试。';
+      });
+    }
+  } else if (url) showRoiImage(url);
+  else $('roi-status').textContent = '请先填写 HTTPS 图片地址。';
+}
+
+function pointInRoi(event) {
+  const rect = roiImage.getBoundingClientRect();
+  const percent = (value, min, size) => Math.round(Math.max(0, Math.min(100, (value - min) / size * 100)) * 10) / 10;
+  return [percent(event.clientX, rect.left, rect.width), percent(event.clientY, rect.top, rect.height)];
+}
+
+function drawnRoi(event) {
+  const [x0, y0] = roiStart;
+  const [x1, y1] = pointInRoi(event);
+  const delta = (a, b) => Number(Math.abs(a - b).toFixed(1));
+  return roi([Math.min(x0, x1), Math.min(y0, y1), delta(x0, x1), delta(y0, y1)]);
+}
+
+roiStage.onpointerdown = event => {
+  if (event.button !== 0 || roiPointer != null) return;
+  roiPointer = event.pointerId;
+  roiStart = pointInRoi(event);
+  roiStage.setPointerCapture(event.pointerId);
+};
+roiStage.onpointermove = event => {
+  if (roiPointer === event.pointerId) paintRoi(drawnRoi(event));
+};
+roiStage.onpointerup = event => {
+  if (roiPointer !== event.pointerId) return;
+  const area = drawnRoi(event);
+  if (area) roiFields.forEach((field, index) => { $('roi-' + field).value = area[index]; });
+  roiStart = roiPointer = null;
+  paintRoi();
+};
+roiStage.onpointercancel = () => { roiStart = roiPointer = null; paintRoi(); };
+$('roi-load').onclick = loadRoi;
+$('roi-clear').onclick = () => {
+  roiFields.forEach(field => { $('roi-' + field).value = ''; });
+  paintRoi(null);
+};
+roiFields.forEach(field => { $('roi-' + field).oninput = () => paintRoi(); });
+$('editor').onclose = () => {
+  editing = null;
+  roiImage.removeAttribute('src');
+  roiStage.hidden = true;
+};
+
 function editCamera(camera) {
   editing = camera;
   $('camera-name').value = camera?.name || '';
@@ -305,7 +451,12 @@ function editCamera(camera) {
   $('url-field').hidden = Boolean(camera?.provider);
   roiFields.forEach((field, index) => { $('roi-' + field).value = camera?.roi?.[index] ?? ''; });
   $('editor-error').textContent = '';
+  $('roi-status').textContent = '';
+  $('roi-fields').open = false;
+  roiStage.hidden = true;
+  roiImage.removeAttribute('src');
   $('editor').showModal();
+  if (camera) loadRoi();
 }
 
 $('camera-form').onsubmit = event => {
@@ -354,9 +505,7 @@ $('rename').onclick = () => {
 $('remove').onclick = () => {
   const group = $('group').value;
   if (!group || !confirm('删除清单 ' + group + '？')) return;
-  for (const id of s.groups[group]) delete s.zoom[zoomKey(group, id)];
-  delete s.groups[group];
-  if (s.tab === group) s.tab = ALL;
+  deleteGroup(s, group);
   save();
   manage();
   render();
@@ -369,13 +518,18 @@ $('cols').onchange = () => {
 };
 $('theme').onchange = () => { s.theme = $('theme').value; save(); render(); refresh(); };
 $('interval').onchange = () => { s.interval = Number($('interval').value); save(); refresh(); };
+$('worker-enabled').onchange = () => {
+  s.workerEnabled = $('worker-enabled').checked;
+  save();
+  refresh(true);
+};
 $('worker-form').onsubmit = event => {
   event.preventDefault();
   const value = $('worker').value.trim();
   if (value && !https(value)) { $('notice').textContent = '请输入 HTTPS Worker 地址。'; return; }
   s.worker = https(value);
   save();
-  $('notice').textContent = s.worker ? 'Worker 地址已保存。' : '已切换为直接加载。';
+  $('notice').textContent = s.worker ? 'Worker 地址已保存。' : defaultWorker ? '已恢复预设 Worker。' : '已切换为直接加载。';
   refresh(true);
 };
 $('export').onclick = () => {
@@ -417,11 +571,12 @@ async function start() {
     const config = await response.json();
     defaults = config.cameras;
     providers = config.providers;
+    defaultWorker = https(config.defaultWorker);
   } catch {
     catalogError = '摄像头目录暂不可用，请在联网后重新打开。';
   }
   cameras = catalog(defaults, s);
-  frames = frameStore(providers, () => s, notify);
+  frames = frameStore(providers, () => ({...s, worker: s.workerEnabled ? s.worker || defaultWorker : ''}), notify);
   render();
   if ($('settings').open) manage();
   refresh();

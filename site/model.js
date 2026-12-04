@@ -1,6 +1,6 @@
 export const ALL = '全部';
 const STORAGE = 'checkpoint-view';
-const fresh = () => ({schema: 4, groups: {去: [], 回: []}, tab: ALL, cols: 1, interval: 60, theme: 'system', worker: '', zoom: {}, custom: {}, overrides: {}, deleted: []});
+const fresh = () => ({schema: 4, groups: {去: [], 回: []}, tab: ALL, selectedLists: [], cols: 1, interval: 60, theme: 'system', worker: '', workerEnabled: true, zoom: {}, custom: {}, overrides: {}, deleted: []});
 const record = value => value && typeof value === 'object' && !Array.isArray(value);
 const validGroup = value => typeof value === 'string' && value.trim() && ![ALL, '__proto__', 'constructor', 'prototype'].includes(value);
 export const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -31,14 +31,27 @@ export function normalize(value = fresh()) {
   const result = fresh();
   result.groups = Object.create(null);
   for (const [name, ids] of Object.entries(value.groups)) {
-    if (!validGroup(name) || !Array.isArray(ids) || !ids.every(id => typeof id === 'string')) throw Error('清单格式无效');
-    result.groups[name] = [...new Set(ids)];
+    if (!validGroup(name) || !Array.isArray(ids)) throw Error('清单格式无效');
+    const entries = new Map();
+    for (const entry of ids) {
+      if (typeof entry === 'string' && entry) entries.set(entry, entry);
+      else if (record(entry) && typeof entry.id === 'string' && entry.id &&
+        typeof entry.slot === 'string' && /^copy:[a-f0-9-]{36}$/i.test(entry.slot)) {
+        entries.set(entry.slot, {id: entry.id, slot: entry.slot});
+      } else throw Error('摄像头副本格式无效');
+    }
+    result.groups[name] = [...entries.values()];
   }
-  result.tab = Object.hasOwn(result.groups, value.tab) ? value.tab : ALL;
+  const legacyTab = Object.hasOwn(result.groups, value.tab) ? value.tab : ALL;
+  result.selectedLists = Array.isArray(value.selectedLists)
+    ? [...new Set(value.selectedLists.filter(name => typeof name === 'string' && Object.hasOwn(result.groups, name)))]
+    : legacyTab === ALL ? [] : [legacyTab];
+  result.tab = result.selectedLists.includes(legacyTab) ? legacyTab : result.selectedLists.at(-1) || ALL;
   if ([1, 2, 3].includes(value.cols)) result.cols = value.cols;
   if ([0, 30, 60, 120].includes(value.interval)) result.interval = value.interval;
   if (['system', 'light', 'dark'].includes(value.theme)) result.theme = value.theme;
   result.worker = https(value.worker);
+  result.workerEnabled = value.workerEnabled !== false;
   result.zoom = Object.create(null);
   for (const [key, view] of Object.entries(value.zoom || {})) {
     // v3 used a group name followed by "|" and the camera ID.
@@ -91,9 +104,45 @@ export function catalog(defaults, settings) {
   return result;
 }
 
+export const entryCamera = entry => typeof entry === 'string' ? entry : entry.id;
+export const entrySlot = entry => typeof entry === 'string' ? entry : entry.slot;
+
+export function listEntries(scope, settings, cameras) {
+  const entries = scope === ALL ? Array.from(cameras.values()).filter(camera => !camera.unavailable).map(camera => camera.id)
+    : settings.groups[scope] || [];
+  return entries.filter(entry => cameras.has(entryCamera(entry)));
+}
+
+export function visibleLists(settings) {
+  const chosen = Object.keys(settings.groups).filter(name => settings.selectedLists.includes(name));
+  return chosen.length ? chosen : [ALL];
+}
+
 export function activeIds(settings, cameras) {
-  const ids = settings.tab === ALL ? [...new Set(Object.values(settings.groups).flat())] : settings.groups[settings.tab] || [];
-  return ids.filter(id => cameras.has(id));
+  return [...new Set(visibleLists(settings).flatMap(scope => listEntries(scope, settings, cameras).map(entryCamera)))];
+}
+
+export function toggleList(settings, name) {
+  if (name === ALL) settings.selectedLists = [];
+  else if (settings.selectedLists.includes(name)) settings.selectedLists = settings.selectedLists.filter(item => item !== name);
+  else if (Object.hasOwn(settings.groups, name)) settings.selectedLists.push(name);
+  settings.tab = settings.selectedLists.includes(name) ? name : settings.selectedLists.at(-1) || ALL;
+}
+
+export function deleteGroup(settings, name) {
+  for (const entry of settings.groups[name] || []) delete settings.zoom[zoomKey(name, entrySlot(entry))];
+  delete settings.groups[name];
+  settings.selectedLists = settings.selectedLists.filter(item => item !== name);
+  if (settings.tab === name) settings.tab = settings.selectedLists.at(-1) || ALL;
+}
+
+export function removeListEntry(settings, name, entry) {
+  const entries = settings.groups[name];
+  const slot = entrySlot(entry);
+  const index = entries.findIndex(item => entrySlot(item) === slot);
+  if (index < 0) return;
+  entries.splice(index, 1);
+  delete settings.zoom[zoomKey(name, slot)];
 }
 
 export function renameGroup(settings, from, to) {
@@ -101,8 +150,10 @@ export function renameGroup(settings, from, to) {
   if (!validGroup(to) || Object.hasOwn(settings.groups, to)) return false;
   settings.groups = Object.assign(Object.create(null), Object.fromEntries(Object.entries(settings.groups).map(([name, ids]) => [name === from ? to : name, ids])));
   if (settings.tab === from) settings.tab = to;
+  settings.selectedLists = settings.selectedLists.map(name => name === from ? to : name);
   if (from) {
-    for (const id of settings.groups[to]) {
+    for (const entry of settings.groups[to]) {
+      const id = entrySlot(entry);
       const key = zoomKey(from, id);
       if (Object.hasOwn(settings.zoom, key)) {
         settings.zoom[zoomKey(to, id)] = settings.zoom[key];
