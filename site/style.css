@@ -145,3 +145,15 @@ html{overscroll-behavior-y:none}
 
 .app-version{font-size:12px;font-weight:400;color:var(--muted);margin-inline-start:6px}
 #toast{position:fixed;z-index:4;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);max-width:min(92vw,420px);padding:9px 14px;border-radius:8px;background:var(--active);color:var(--on-active);box-shadow:0 2px 9px #0004;font-size:13px;text-align:center}
+#share-out,#share-in{width:min(95vw,460px)}
+.dialog-note{color:var(--muted);font-size:13px;margin:8px 0}
+.check-row{display:flex;align-items:center;gap:8px;min-height:var(--control);font-size:14px}
+.check-row input{width:18px;height:18px}
+.share-preview{font:12px/1.45 ui-monospace,monospace;color:var(--muted);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:6px 0 10px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:7.5em;overflow:hidden}
+.share-summary{margin:6px 0 12px;padding-left:20px;font-size:14px}
+.share-summary li{margin:3px 0}
+.choice-list{display:grid;gap:8px}
+.choice-list button{height:auto;min-height:var(--control);flex-direction:column;align-items:flex-start;justify-content:center;gap:3px;padding:10px 12px;white-space:normal;text-align:left;line-height:1.35}
+.choice-list b{font-size:15px}
+.choice-list small{color:var(--muted);font-size:12.5px}
+#share-in-status,#share-status{color:var(--muted);font-size:13px;margin:8px 0 0}

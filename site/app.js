@@ -1,4 +1,4 @@
-import {ALL, activeIds, catalog, deleteGroup, entryCamera, entrySlot, https, legacyRegions, listEntries, loadSettings, normalize, parseRegions, removeListEntry, renameGroup, roi, roiSourceKey, saveSettings, selectList, visibleLists, zoomKey} from './model.js';
+import {ALL, activeIds, catalog, deleteGroup, entryCamera, entrySlot, https, legacyRegions, listEntries, loadSettings, normalize, parseRegions, removeListEntry, renameGroup, roi, roiSourceKey, saveSettings, selectList, visibleLists, zoomKey, mergeShared, shareSummary} from './model.js';
 import {VERSION} from './version.js';
 import {put, read} from './db.js';
 import {frameStore} from './frames.js';
@@ -779,30 +779,106 @@ function toast(message) {
   toastTimer = setTimeout(() => { $('toast').hidden = true; }, 2600);
 }
 
-// Phones get the system share sheet; elsewhere the link is copied.
+// Sharing out: a plain link by default, so it still opens when pasted anywhere.
+// The optional description goes on its own line before the link.
+let outgoingLink = '';
+const DESCRIBE_KEY = 'checkpoint-share-describe';
+
+function shareDescription() {
+  const lists = Object.entries(s.groups).filter(([, entries]) => entries.length)
+    .map(([name, entries]) => name + '（' + entries.length + ' 張）');
+  return 'Checkpoint View 設定：' + (lists.join('、') || '尚無清單');
+}
+
+function shareText() {
+  return $('share-describe').checked ? shareDescription() + '\n' + outgoingLink : outgoingLink;
+}
+
 $('share').onclick = async () => {
-  let url;
   try {
-    url = await shareLink();
+    outgoingLink = await shareLink();
   } catch {
     toast('這個瀏覽器無法建立分享連結，請到設定改用 JSON 匯出。');
     return;
   }
-  if (navigator.share && matchMedia('(pointer: coarse)').matches) {
-    try {
-      await navigator.share({title: 'Checkpoint View', text: '我的清單、副本和命名', url});
-      return;
-    } catch (error) {
-      if (error.name === 'AbortError') return;
-    }
-  }
+  $('share-describe').checked = localStorage.getItem(DESCRIBE_KEY) === 'true';
+  $('share-system').hidden = !navigator.share;
+  $('share-status').textContent = '';
+  $('share-preview').textContent = shareText();
+  $('share-out').showModal();
+};
+$('share-describe').onchange = () => {
+  localStorage.setItem(DESCRIBE_KEY, String($('share-describe').checked));
+  $('share-preview').textContent = shareText();
+};
+$('share-out-close').onclick = () => $('share-out').close();
+$('share-system').onclick = async () => {
   try {
-    await navigator.clipboard.writeText(url);
-    toast('分享連結已複製。對方打開後確認，就會套用你的清單、副本和命名。');
-  } catch {
-    toast('無法存取剪貼簿，請到設定 → 匯出 → 複製分享連結。');
+    await navigator.share($('share-describe').checked
+      ? {title: 'Checkpoint View', text: shareDescription(), url: outgoingLink}
+      : {url: outgoingLink});
+    $('share-out').close();
+  } catch (error) {
+    if (error.name !== 'AbortError') $('share-status').textContent = '無法開啟分享選單，請改用「複製」。';
   }
 };
+$('share-copy').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(shareText());
+    $('share-out').close();
+    toast($('share-describe').checked ? '已複製說明和連結。' : '連結已複製，可以直接貼給別人。');
+  } catch {
+    $('share-status').textContent = '無法存取剪貼簿，請長按上方內容手動複製。';
+  }
+};
+
+// Receiving a share: show what it contains, then merge it in or replace the current setup.
+let incoming = null;
+
+function openShareIn(json) {
+  const shared = normalize(json);
+  incoming = {json, shared};
+  const {lists, copies, names, sources} = shareSummary(shared);
+  const items = lists.map(({name, count}) => node('li', '', name + '：' + (count ? count + ' 張圖' : '空清單')));
+  const extras = [];
+  if (copies) extras.push(copies + ' 個副本');
+  if (names) extras.push(names + ' 個自訂名稱');
+  if (sources) extras.push(sources + ' 個自訂圖源');
+  if (Array.isArray(json.ocrProfiles) && json.ocrProfiles.length) extras.push(json.ocrProfiles.length + ' 個 OCR 區域');
+  if (extras.length) items.push(node('li', '', '另含 ' + extras.join('、')));
+  $('share-in-summary').replaceChildren(...items);
+  $('share-in-status').textContent = '';
+  $('share-in').showModal();
+}
+
+$('share-in-close').onclick = () => $('share-in').close();
+$('share-in').onclose = () => { incoming = null; };
+$('share-merge').onclick = () => void applyIncoming(true);
+$('share-replace').onclick = () => void applyIncoming(false);
+
+async function applyIncoming(merge) {
+  if (!incoming) return;
+  const {json, shared} = incoming;
+  try {
+    const sharedProfiles = Array.isArray(json.ocrProfiles) ? parseRegions(json.ocrProfiles) : new Map();
+    let next;
+    let profiles;
+    if (merge) {
+      next = mergeShared(s, shared);
+      profiles = new Map(ocrProfiles);
+      for (const [key, area] of sharedProfiles) if (!profiles.has(key)) profiles.set(key, area);
+    } else {
+      next = shared;
+      for (const field of deviceFields) next[field] = s[field];
+      profiles = new Map([...ocrProfiles, ...sharedProfiles]);
+    }
+    await commitSettings(next, profiles);
+    $('share-in').close();
+    toast(merge ? '已合併分享的清單。' : '已改用分享的設定。');
+  } catch {
+    $('share-in-status').textContent = '無法套用這份分享，請確認瀏覽器允許儲存資料。';
+  }
+}
 
 $('export-share').onclick = async () => {
   let value;
@@ -852,31 +928,39 @@ $('import-paste').onclick = async () => {
   transferJson.focus();
 };
 
+async function commitSettings(next, profiles) {
+  const migrated = legacyRegions(defaults, next, profiles);
+  if (!await saveRegions(profiles)) throw Error('OCR storage unavailable');
+  for (const options of migrated) delete options.roi;
+  try {
+    saveSettings(next);
+  } catch (error) {
+    await saveRegions(ocrProfiles);
+    throw error;
+  }
+  ocrProfiles = profiles;
+  privateSync?.schedule();
+  Object.assign(s, next);
+  allowSave = true;
+  cameraChanged(s.tab);
+}
+
 async function importSettings(value) {
   if (importingSettings) return;
   importingSettings = true;
   try {
     const json = JSON.parse(await transferText(value));
     const imported = normalize(json);
-    const shared = !Object.hasOwn(json, 'worker');
-    if (shared) for (const field of deviceFields) imported[field] = s[field];
+    // A share link (no device fields) gets the merge-or-replace choice; a full backup replaces.
+    if (!Object.hasOwn(json, 'worker')) {
+      transfer.close();
+      openShareIn(json);
+      return;
+    }
     const profiles = Array.isArray(json.ocrProfiles) ? parseRegions(json.ocrProfiles) : new Map(ocrProfiles);
     if (Array.isArray(json.ocrProfiles) && profiles.size !== json.ocrProfiles.length) throw Error('Invalid OCR settings');
-    const migrated = legacyRegions(defaults, imported, profiles);
-    if (!confirm(shared ? '用分享的清單、副本、命名和縮放取代目前設定？\n圖片服務、主題和刷新間隔會保留這台裝置的設定。' : '用匯入的資料取代目前設定？')) return;
-    if (!await saveRegions(profiles)) throw Error('OCR storage unavailable');
-    for (const options of migrated) delete options.roi;
-    try {
-      saveSettings(imported);
-    } catch (error) {
-      await saveRegions(ocrProfiles);
-      throw error;
-    }
-    ocrProfiles = profiles;
-    privateSync?.schedule();
-    Object.assign(s, imported);
-    allowSave = true;
-    cameraChanged(s.tab);
+    if (!confirm('用這份備份取代目前的全部設定？')) return;
+    await commitSettings(imported, profiles);
     transfer.close();
     $('notice').textContent = '設定已匯入。';
   } catch {
@@ -1014,12 +1098,14 @@ async function start() {
   if ($('settings').open) manage();
   refresh();
   if (location.hash.startsWith('#share=')) {
-    // Opening a share link only pre-fills the import box; nothing changes until the user confirms.
-    const link = location.href;
+    // A share link only opens the merge-or-replace choice; nothing changes until the user picks.
+    const code = location.hash.slice('#share='.length);
     history.replaceState(null, '', location.pathname + location.search);
-    openTransfer(true);
-    transferJson.value = link;
-    transferStatus.textContent = '已讀取分享連結。按「套用貼上的設定」確認後才會取代目前的清單。';
+    try {
+      openShareIn(JSON.parse(await decodeShare(code)));
+    } catch {
+      toast('這個分享連結不完整或已損壞，請對方重新分享。');
+    }
   }
   const pairing = (await savedPairing)?.value;
   if (defaultWorker) {

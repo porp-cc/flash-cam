@@ -238,20 +238,35 @@ try {
   assert.equal((await data(page)).groups['出发'],undefined);
   await page.goto('about:blank');
   await page.goto(shareLink);
-  await page.locator('#settings-transfer').waitFor({state:'visible'});
+  // A share link opens a summary with merge or replace; nothing changes until one is picked.
+  await page.locator('#share-in').waitFor({state:'visible'});
   assert.equal(await page.evaluate(() => location.hash), '');
-  accept(page);
-  await page.locator('#import-apply').click();
-  await page.locator('#settings-transfer').waitFor({state:'hidden'});
+  assert.ok((await page.locator('#share-in-summary').textContent()).includes('出发：2 張圖'));
+  await page.locator('#share-replace').click();
+  await page.locator('#share-in').waitFor({state:'hidden'});
   assert.deepEqual((await data(page)).groups['出发'],images);
   assert.equal((await data(page)).worker, workerBefore);
+  const listsBefore = Object.keys((await data(page)).groups);
+  await page.goto('about:blank');
+  await page.goto(shareLink);
+  await page.locator('#share-in').waitFor({state:'visible'});
+  await page.locator('#share-merge').click();
+  await page.locator('#share-in').waitFor({state:'hidden'});
+  assert.deepEqual(Object.keys((await data(page)).groups), listsBefore, 'merging an identical share adds nothing');
+  // Header share: a plain link by default, so it opens wherever it is pasted.
   await page.locator('#share').click();
-  await page.locator('#toast').getByText(/^分享連結已複製/).waitFor({state:'visible'});
-  assert.match(await page.evaluate(() => navigator.clipboard.readText()), /#share=[A-Za-z0-9_-]+$/);
+  await page.locator('#share-out').waitFor({state:'visible'});
+  await page.locator('#share-copy').click();
+  await page.locator('#toast').getByText(/^連結已複製/).waitFor({state:'visible'});
+  assert.match(await page.evaluate(() => navigator.clipboard.readText()), /^https?:\/\/[^\s]+#share=[A-Za-z0-9_-]+$/);
+  await page.locator('#share').click();
+  await page.locator('#share-describe').check();
+  await page.locator('#share-copy').click();
+  assert.match(await page.evaluate(() => navigator.clipboard.readText()), /^Checkpoint View 設定：.+\r?\nhttps?:\/\/\S+#share=[A-Za-z0-9_-]+$/);
   await page.locator('#manage').click();
   assert.match(await page.locator('#app-version').textContent(), /^v\d+\.\d+\.\d+$/);
   await page.locator('#close').click();
-  console.log('PASS complete settings file export/import, clipboard copy/paste share link, header share and version');
+  console.log('PASS complete settings file export/import, clipboard copy/paste, share link merge/replace, header share options and version');
 
   await page.locator('#manage').click();
   await page.getByRole('button', {name: '编辑 JB → SG · Causeway', exact: true}).click();
@@ -446,11 +461,11 @@ try {
     const path = new URL('../site/sw.js', import.meta.url);
     const original = await readFile(path, 'utf8');
     try {
-      await writeFile(path, original.replace("const VERSION = '0.6.9';", "const VERSION = '0.6.10-test';"));
+      await writeFile(path, original.replace("const VERSION = '0.6.10';", "const VERSION = '0.6.11-test';"));
       await page.evaluate(async () => (await navigator.serviceWorker.ready).update());
       await page.waitForFunction(async () => {
         const keys = await caches.keys();
-        return keys.some(key => key.includes('checkpoint-shell-0.6.10-test')) && !keys.some(key => key.includes('checkpoint-shell-0.6.9'));
+        return keys.some(key => key.includes('checkpoint-shell-0.6.11-test')) && !keys.some(key => key.includes('checkpoint-shell-0.6.10'));
       });
       assert.ok((await data(page)).groups['出发']);
       console.log('PASS service worker updates and clears older shell without erasing lists');

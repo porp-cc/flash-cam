@@ -122,6 +122,24 @@ if (location.protocol === "file:") {
   <div id="full-pic"></div>
 </dialog>
 <script type="module" src="./app.js"></script>
+<dialog id="share-out" aria-labelledby="share-out-title">
+  <div class="dialog-bar"><h2 id="share-out-title">分享清單與設定</h2><button id="share-out-close" type="button">關閉</button></div>
+  <p class="dialog-note">包含清單、副本、命名、縮放和 OCR 區域；不含圖片服務、主題和刷新間隔。</p>
+  <label class="check-row"><input id="share-describe" type="checkbox"> 附上說明文字</label>
+  <p id="share-preview" class="share-preview"></p>
+  <div class="row"><button id="share-system" type="button">分享…</button><button id="share-copy" type="button">複製</button></div>
+  <p id="share-status" role="status"></p>
+</dialog>
+<dialog id="share-in" aria-labelledby="share-in-title">
+  <div class="dialog-bar"><h2 id="share-in-title">收到分享的設定</h2><button id="share-in-close" type="button">取消</button></div>
+  <ul id="share-in-summary" class="share-summary"></ul>
+  <div class="choice-list">
+    <button id="share-merge" type="button"><b>合併</b><small>加入分享的清單，保留你原本的清單。同名但內容不同的，會另存為「名稱（分享）」。</small></button>
+    <button id="share-replace" type="button"><b>取代</b><small>改用分享的清單、命名和縮放，你目前的清單會被換掉。</small></button>
+  </div>
+  <p class="dialog-note">圖片服務、主題和刷新間隔都維持這台裝置的設定。</p>
+  <p id="share-in-status" role="status"></p>
+</dialog>
 <div id="toast" role="status" hidden></div>
 </body>
 </html>

@@ -177,3 +177,23 @@ test('camera clocks survive common OCR misreads', async () => {
   assert.equal(parseStamp('04 12 2026 Fri 20 14 22'), at(2026, 12, 4, 20, 14, 22));
   for (const noise of ['fl, je RD Cal ae', 'So', '12-2085 Fr 20:19:20']) assert.equal(parseStamp(noise), null);
 });
+
+test('a shared layout merges in without replacing the user\'s lists', async () => {
+  const {mergeShared, shareSummary, normalize, zoomKey} = await import('../site/model.js');
+  const copy = {id: 'b', slot: 'copy:aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'};
+  const mine = normalize({schema: 4, groups: {去: ['a'], 回: ['c']}, labels: {[zoomKey('去', 'a')]: '我的'}, zoom: {}, custom: {}});
+  const shared = normalize({schema: 4, groups: {去: ['b', copy], 週末: ['a']}, labels: {[zoomKey('去', copy.slot)]: '局部', [zoomKey('週末', 'a')]: '橋'},
+    zoom: {[zoomKey('去', 'b')]: {z: 2, x: .1, y: 0}}, custom: {}});
+  const merged = mergeShared(mine, shared);
+  assert.deepEqual(Object.keys(merged.groups), ['去', '回', '去（分享）', '週末']);
+  assert.deepEqual(merged.groups['去'], ['a']);
+  assert.deepEqual(merged.groups['去（分享）'], ['b', copy]);
+  assert.equal(merged.labels[zoomKey('去', 'a')], '我的');
+  assert.equal(merged.labels[zoomKey('去（分享）', copy.slot)], '局部');
+  assert.equal(merged.labels[zoomKey('週末', 'a')], '橋');
+  assert.equal(merged.zoom[zoomKey('去（分享）', 'b')].z, 2);
+  // Merging the same share twice does not create another copy of an identical list.
+  assert.deepEqual(Object.keys(mergeShared(merged, shared).groups), ['去', '回', '去（分享）', '週末', '去（分享 2）']);
+  assert.deepEqual(Object.keys(mergeShared(mine, mine).groups), ['去', '回']);
+  assert.deepEqual(shareSummary(shared), {lists: [{name: '去', count: 2}, {name: '週末', count: 1}], copies: 1, names: 2, sources: 0});
+});

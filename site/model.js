@@ -218,3 +218,40 @@ export function renameGroup(settings, from, to) {
   return true;
 }
 
+
+// Merge a shared layout into the current one without touching the user's own lists.
+// A shared list whose name is taken by different contents is added as "name（分享）".
+// Names and zoom are carried over for the shared lists only, and never overwrite existing ones.
+export function mergeShared(current, shared) {
+  const result = normalize(JSON.parse(JSON.stringify(current)));
+  const target = new Map();
+  for (const [name, entries] of Object.entries(shared.groups)) {
+    let destination = name;
+    if (Object.hasOwn(result.groups, name) && JSON.stringify(result.groups[name]) !== JSON.stringify(entries)) {
+      destination = name + '（分享）';
+      for (let n = 2; Object.hasOwn(result.groups, destination); n++) destination = name + '（分享 ' + n + '）';
+    }
+    target.set(name, destination);
+    if (!Object.hasOwn(result.groups, destination)) result.groups[destination] = JSON.parse(JSON.stringify(entries));
+  }
+  for (const field of ['labels', 'zoom']) {
+    for (const [key, value] of Object.entries(shared[field])) {
+      let tab, slot;
+      try { [tab, slot] = JSON.parse(key); } catch { continue; }
+      if (!target.has(tab)) continue;
+      const destination = zoomKey(target.get(tab), slot);
+      if (!Object.hasOwn(result[field], destination)) result[field][destination] = JSON.parse(JSON.stringify(value));
+    }
+  }
+  for (const [id, camera] of Object.entries(shared.custom)) {
+    if (!Object.hasOwn(result.custom, id)) result.custom[id] = {...camera};
+  }
+  return normalize(result);
+}
+
+// What a share contains, for the confirmation shown before applying it.
+export function shareSummary(shared) {
+  const lists = Object.entries(shared.groups).map(([name, entries]) => ({name, count: entries.length}));
+  const copies = Object.values(shared.groups).flat().filter(entry => typeof entry === 'object').length;
+  return {lists, copies, names: Object.keys(shared.labels).length, sources: Object.keys(shared.custom).length};
+}
