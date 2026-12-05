@@ -1,5 +1,14 @@
 export const ALL = '全部';
 const STORAGE = 'checkpoint-view';
+// A preset shortcut opens its own session ("profile"): its lists are stored apart from the
+// device's own, so trying a shared preset never replaces what was there.
+let storageKey = STORAGE;
+export function useProfile(name) {
+  storageKey = name ? STORAGE + '@' + name : STORAGE;
+  return storageKey;
+}
+export const settingsKey = () => storageKey;
+export const MAIN_SETTINGS = STORAGE;
 const fresh = () => ({schema: 4, groups: {去: [], 回: []}, tab: ALL, selectedLists: [], cols: 1, interval: 60, theme: 'system', worker: '', workerEnabled: true, labels: {}, zoom: {}, custom: {}, overrides: {}, deleted: []});
 const record = value => value && typeof value === 'object' && !Array.isArray(value);
 const validGroup = value => typeof value === 'string' && value.trim() && ![ALL, '__proto__', 'constructor', 'prototype'].includes(value);
@@ -90,17 +99,17 @@ function sourceOptions(camera) {
   return options;
 }
 
-export function loadSettings(storage = localStorage) {
+export function loadSettings(storage = localStorage, key = storageKey) {
   try {
-    const stored = storage.getItem(STORAGE);
+    const stored = storage.getItem(key);
     return {settings: normalize(stored ? JSON.parse(stored) : undefined), readable: true};
   } catch {
     return {settings: normalize(), readable: false};
   }
 }
 
-export function saveSettings(settings, storage = localStorage) {
-  storage.setItem(STORAGE, JSON.stringify(settings));
+export function saveSettings(settings, storage = localStorage, key = storageKey) {
+  storage.setItem(key, JSON.stringify(settings));
 }
 
 export const roiSourceKey = camera => JSON.stringify([camera.id, camera.url || null, camera.provider || null, camera.cameraId || null]);

@@ -13,7 +13,7 @@
 </head>
 <body>
 <header>
-  <div class="toolbar"><h1>Checkpoint View</h1><button id="refresh" class="icon" aria-label="刷新" title="刷新">↻</button><button id="cols" class="icon" aria-label="布局" title="切換欄數"></button><button id="share" class="icon" aria-label="分享清單與設定" title="分享清單與設定"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg></button><button id="manage">设置</button></div>
+  <div class="toolbar"><h1>Checkpoint View <small id="profile-tag" class="profile-tag" hidden></small></h1><button id="refresh" class="icon" aria-label="刷新" title="刷新">↻</button><button id="cols" class="icon" aria-label="布局" title="切換欄數"></button><button id="share" class="icon" aria-label="分享清單與設定" title="分享清單與設定"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg></button><button id="manage">设置</button></div>
   <nav id="tabs" aria-label="摄像头清单"></nav>
 </header>
 <div id="pull-refresh" role="status" hidden></div>
@@ -28,6 +28,11 @@ if (location.protocol === "file:") {
 </script>
 <dialog id="settings" aria-labelledby="settings-title">
   <div class="dialog-bar"><h2 id="settings-title">设置 <small id="app-version" class="app-version"></small></h2><button id="close">完成</button></div>
+  <section id="profile-section" hidden>
+    <h3>工作階段：<span id="profile-name"></span></h3>
+    <p class="roi-help">這個捷徑有自己一份清單，存在這支手機的這個瀏覽器裡，和你原本的設定分開。這裡的調整只影響這個工作階段。</p>
+    <div class="row"><button id="profile-reset" type="button">重設為預設</button><a href="./" class="button-link">回到我的設定</a></div>
+  </section>
   <section>
     <h3>清单管理</h3>
     <div class="row"><select id="group" aria-label="要管理的清单"></select><button id="add">新建清单</button><button id="rename">重命名</button><button id="remove">删除</button></div>

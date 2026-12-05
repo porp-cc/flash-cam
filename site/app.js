@@ -1,4 +1,4 @@
-import {ALL, activeIds, catalog, deleteGroup, entryCamera, entrySlot, https, legacyRegions, listEntries, loadSettings, normalize, parseRegions, removeListEntry, renameGroup, roi, roiSourceKey, saveSettings, selectList, visibleLists, zoomKey, mergeShared, shareSummary} from './model.js';
+import {ALL, activeIds, catalog, deleteGroup, entryCamera, entrySlot, https, legacyRegions, listEntries, loadSettings, MAIN_SETTINGS, normalize, parseRegions, removeListEntry, renameGroup, roi, roiSourceKey, saveSettings, selectList, settingsKey, useProfile, visibleLists, zoomKey, mergeShared, shareSummary} from './model.js';
 import {VERSION} from './version.js';
 import {put, read} from './db.js';
 import {frameStore} from './frames.js';
@@ -6,8 +6,18 @@ import {button, frameIssue, makePicture, node} from './view.js';
 import {connectBackup} from './ocr-sync.js';
 
 const $ = id => document.getElementById(id);
+// ?profile=c2 opens that session's own lists (see useProfile in model.js).
+const profileParam = new URLSearchParams(location.search).get('profile');
+const profile = /^[a-z0-9_-]{1,24}$/i.test(profileParam || '') ? profileParam : '';
+useProfile(profile);
+const presetKey = 'checkpoint-preset@' + profile;
 const loaded = loadSettings();
 const s = loaded.settings;
+// A new session starts with this device's own image service, theme and refresh interval.
+if (profile && localStorage.getItem(settingsKey()) === null) {
+  const main = loadSettings(localStorage, MAIN_SETTINGS).settings;
+  for (const field of ['worker', 'workerEnabled', 'theme', 'interval']) s[field] = main[field];
+}
 let allowSave = loaded.readable;
 let defaults = [];
 let cameras = new Map();
@@ -486,7 +496,7 @@ $('rename-image-form').onsubmit = event => {
 // Another tab or window of the app saved its settings (for example a preset shortcut opened in a
 // new tab). Take them over, so this page never writes its older lists back over them later.
 window.addEventListener('storage', event => {
-  if (event.key !== 'checkpoint-view' || event.newValue == null) return;
+  if (event.key !== settingsKey() || event.newValue == null) return;
   const next = loadSettings();
   if (!next.readable) return;
   for (const key of Object.keys(s)) delete s[key];
@@ -947,6 +957,33 @@ $('share-in').onclose = () => { incoming = null; };
 $('share-merge').onclick = () => void applyIncoming(true);
 $('share-replace').onclick = () => void applyIncoming(false);
 
+async function applyPreset(code) {
+  try {
+    const json = JSON.parse(await decodeShare(code));
+    incoming = {json, shared: normalize(json)};
+    await applyIncoming(false, {quiet: true});
+  } catch {
+    incoming = null;
+    toast('這組預設設定的連結不完整或已損壞。');
+  }
+}
+
+function showProfile() {
+  $('profile-tag').hidden = $('profile-section').hidden = !profile;
+  if (!profile) return;
+  $('profile-tag').textContent = profile;
+  $('profile-name').textContent = profile;
+  document.title = 'Checkpoint View · ' + profile;
+  $('profile-reset').hidden = !localStorage.getItem(presetKey);
+}
+
+$('profile-reset').onclick = async () => {
+  const code = localStorage.getItem(presetKey);
+  if (!code || !confirm('把「' + profile + '」重設為預設清單？這個工作階段裡的調整會被取代。')) return;
+  await applyPreset(code);
+  toast('已重設為「' + profile + '」預設。');
+};
+
 async function applyIncoming(merge, {quiet = false} = {}) {
   if (!incoming) return;
   const {json, shared} = incoming;
@@ -1166,6 +1203,7 @@ document.addEventListener('touchcancel', resetPull, {passive:true});
 
 async function start() {
   $('app-version').textContent = 'v' + VERSION;
+  showProfile();
   render();
   let providers = {};
   try {
@@ -1192,16 +1230,16 @@ async function start() {
   if (location.hash.startsWith('#apply=')) {
     // Preset shortcuts (such as /commute) load their layout straight away, with no prompt.
     // Like a share, they keep this device's image service, theme and refresh interval.
+    // In a session the preset loads only the first time; later visits keep that session's own
+    // changes, and 設置 offers 重設為預設 with the latest preset.
     const code = location.hash.slice('#apply='.length);
     history.replaceState(null, '', location.pathname + location.search);
-    try {
-      const json = JSON.parse(await decodeShare(code));
-      incoming = {json, shared: normalize(json)};
-      await applyIncoming(false, {quiet: true});
-    } catch {
-      incoming = null;
-      toast('這組預設設定的連結不完整或已損壞。');
+    const first = !profile || localStorage.getItem(presetKey) === null;
+    if (profile) {
+      try { localStorage.setItem(presetKey, code); } catch {}
+      showProfile();
     }
+    if (first) await applyPreset(code);
   } else if (location.hash.startsWith('#share=')) {
     // A share link only opens the merge-or-replace choice; nothing changes until the user picks.
     const code = location.hash.slice('#share='.length);

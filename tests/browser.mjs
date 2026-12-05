@@ -525,18 +525,38 @@ try {
       console.log('PASS service worker updates and clears older shell without erasing lists');
     } finally { await writeFile(path, original); }
   }
-  // A preset shortcut loads straight away, with no merge-or-replace prompt.
-  // An app tab already open elsewhere takes the preset over instead of saving its old lists back.
+  // A preset shortcut opens its own session and loads straight away, with no prompt; the
+  // device's own lists stay as they were.
+  const own = await page.evaluate(() => localStorage.getItem('checkpoint-view'));
+  // An app tab of the same session already open elsewhere takes the preset over instead of
+  // saving its old lists back.
   const older = await context.newPage();
-  await older.goto(base);
+  await older.goto(new URL('?profile=commute', base).href);
   await page.goto(new URL('commute/', base).href);
-  await page.waitForFunction(() => location.hash === '' && JSON.parse(localStorage.getItem('checkpoint-view') || '{}').groups?.['去']?.length === 6);
+  const sessionKey = 'checkpoint-view@commute';
+  await page.waitForFunction(key => location.hash === '' && location.search === '?profile=commute' &&
+    JSON.parse(localStorage.getItem(key) || '{}').groups?.['去']?.length === 6, sessionKey);
   assert.equal(await page.locator('#share-in').isVisible(), false);
   assert.deepEqual(await page.locator('#tabs [aria-pressed=true]').allTextContents(), ['去']);
-  await older.waitForFunction(() => document.querySelectorAll('#tabs button').length && [...document.querySelectorAll('#tabs button')].some(b => b.textContent === '去'));
+  assert.equal(await page.locator('#profile-tag').textContent(), 'commute');
+  assert.equal(await page.evaluate(() => localStorage.getItem('checkpoint-view')), own);
+  await older.waitForFunction(() => [...document.querySelectorAll('#tabs button')].some(b => b.textContent === '去'));
   await older.getByRole('button', {name: '回', exact: true}).click();
-  assert.equal(JSON.parse(await page.evaluate(() => localStorage.getItem('checkpoint-view'))).groups['去'].length, 6);
+  assert.equal(JSON.parse(await page.evaluate(key => localStorage.getItem(key), sessionKey)).groups['去'].length, 6);
   await older.close();
-  console.log('PASS /commute shortcut loads its preset without a prompt, and other open tabs follow it');
+  // A later visit keeps the session's own changes; 重設為預設 brings the preset back.
+  // (Edited from a page without the app, which would otherwise save its own copy on the way out.)
+  await page.goto(new URL('version.js', base).href);
+  await page.evaluate(key => { const v = JSON.parse(localStorage.getItem(key)); v.groups['去'] = v.groups['去'].slice(0, 2); localStorage.setItem(key, JSON.stringify(v)); }, sessionKey);
+  await page.goto(new URL('commute/', base).href);
+  await page.waitForFunction(() => location.hash === '' && location.search === '?profile=commute');
+  await page.waitForFunction(() => document.querySelectorAll('#grid article').length > 0);
+  assert.equal(JSON.parse(await page.evaluate(key => localStorage.getItem(key), sessionKey)).groups['去'].length, 2);
+  page.once('dialog', dialog => dialog.accept());
+  await page.locator('#manage').click();
+  await page.locator('#profile-reset').click();
+  await page.waitForFunction(key => JSON.parse(localStorage.getItem(key)).groups['去'].length === 6, sessionKey);
+  await page.locator('#close').click();
+  console.log('PASS /commute opens its own session without a prompt, keeps later changes, resets on request, and leaves the device lists alone');
   assert.deepEqual(unexpected, []);
 } finally { await context.close(); }

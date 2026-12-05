@@ -112,6 +112,8 @@ main[data-cols="2"] .info .icon,main[data-cols="3"] .info .icon{width:var(--chip
 #worker-enabled{min-height:0}
 
 html{overscroll-behavior-y:none}
+.profile-tag{display:inline-block;vertical-align:middle;margin-left:4px;padding:1px 6px;border-radius:5px;background:var(--active);color:var(--on-active);font-size:11px;font-weight:650;line-height:1.5}
+.button-link{display:inline-flex;align-items:center;height:var(--control);padding:0 12px;border:1px solid var(--line);border-radius:8px;text-decoration:none}
 #pull-refresh{position:fixed;z-index:3;left:50%;top:0;transform:translate(-50%,var(--pull-offset,56px));pointer-events:none;padding:6px 11px;border-radius:18px;background:var(--active);color:var(--on-active);box-shadow:0 2px 9px #0004;white-space:nowrap;font-size:13px}
 .pic .refresh-camera{position:absolute;left:6px;top:6px;z-index:2;width:30px;height:30px;min-width:0;min-height:0;padding:0;border:1.5px solid #ffffffd9;border-radius:50%;background:#1769c4;color:#fff;font-size:16px;font-weight:700;box-shadow:0 1px 4px #0008}
 .pic .refresh-camera:disabled{opacity:.5}
