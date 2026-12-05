@@ -134,9 +134,11 @@ function glyphs(area, on, band, imageWidth, imageHeight) {
       : sized(part);
     if (keep) for (const p of part.pixels) ink[p] = 1;
   }
-  ink.characters = characters.length;
   // Bounds of the characters on the clock line, padded, so a failed read can show just the clock.
   const line = characters.filter(part => Math.abs((part.y0 + part.y1) / 2 - middle) < size * .6);
+  // How clock-like this area is: character-sized shapes of about the same height on one line.
+  // Cars, barrier stripes and leaves are character-sized too, but scattered and of mixed heights.
+  ink.characters = line.filter(part => Math.abs(part.y1 - part.y0 + 1 - size) <= size * .25).length;
   // Wider side padding: the separators and last digits are often filtered out as small blobs.
   const pad = size * .45;
   const side = size * 1.6;
