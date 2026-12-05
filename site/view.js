@@ -48,7 +48,15 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
   img.alt = camera.name;
   img.draggable = false;
   img.decoding = 'async';
+  // A failed read falls back to the source's own update time (Last-Modified), marked ⓘ;
+  // tapping it shows the clock cut out of the photo.
+  const fallback = () => !(entry?.camera?.useLastModified ?? camera.useLastModified) &&
+    frameIssue(entry)?.label === '時間戳解析失敗' && entry?.lastModified != null;
   const age = button('等待画面', () => {
+    if (fallback()) {
+      clipOpen = !clipOpen;
+      return void tick();
+    }
     if (frameIssue(entry)) return void openOcr?.();
     if (entry?.stamp == null || (entry?.camera?.useLastModified ?? camera.useLastModified)) return;
     showClock = !showClock;
@@ -317,10 +325,11 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
 
   function tick() {
     const mode = entry?.camera?.useLastModified ?? camera.useLastModified;
-    const issue = frameIssue(entry);
+    const backup = fallback();
+    const issue = backup ? null : frameIssue(entry);
     const interactive = Boolean(issue && openOcr);
     age.removeAttribute('aria-label');
-    const toggles = !issue && !mode && entry?.stamp != null;
+    const toggles = backup || (!issue && !mode && entry?.stamp != null);
     age.classList.toggle('can-edit', interactive);
     age.classList.toggle('can-toggle', toggles);
     age.tabIndex = interactive || toggles ? 0 : -1;
@@ -328,7 +337,17 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
     age.dataset.issue = String(Boolean(issue));
     // A read time sits top-right; only a failed read moves down, out of the way of the photo.
     age.dataset.corner = issue ? 'bl' : 'tr';
-    showClip(issue);
+    showClip(issue, backup);
+    if (backup) {
+      const result = freshness(entry.lastModified);
+      age.textContent = 'ⓘ ' + (showClock ? clockLabel(entry.lastModified) : result.label);
+      age.dataset.level = result.level;
+      age.title = '無法辨識圖上時間，改用圖源更新時間 ' + frameClock(entry.lastModified) + '。點擊' + (clipOpen ? '收起' : '查看') + '圖上的時間。';
+      age.setAttribute('aria-label', age.textContent + '，' + age.title);
+      age.setAttribute('aria-expanded', String(clipOpen));
+      return;
+    }
+    age.removeAttribute('aria-expanded');
     if (mode) {
       const stamp = entry?.lastModified;
       if (stamp != null) {
@@ -356,11 +375,12 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
   }
 
   // Show the region OCR judged most text-like, scaled up, in place of the failure badge.
-  function showClip(issue) {
-    const region = issue && issue.label === '時間戳解析失敗' ? entry?.ocrClip : null;
+  function showClip(issue, backup = false) {
+    const region = backup || issue?.label === '時間戳解析失敗' ? entry?.ocrClip : null;
     const ready = region && entry?.src && img.naturalWidth;
-    clip.hidden = !ready;
-    age.hidden = Boolean(ready);
+    // With a fallback time the tag stays up and the clip only appears while opened from it.
+    clip.hidden = !ready || (backup && !clipOpen);
+    age.hidden = Boolean(ready) && !backup;
     if (!ready) return;
     const [left, top, width, height] = region;
     const ratio = (width * img.naturalWidth) / (height * img.naturalHeight);
