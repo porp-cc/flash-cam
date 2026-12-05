@@ -116,8 +116,7 @@ function drawTabs() {
 function render() {
   ++generation;
   drawTabs();
-  $('grid').style.setProperty('--cols', s.cols);
-  $('cols').value = String(s.cols);
+  showCols();
   if (s.theme === 'system') delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = s.theme;
 
@@ -741,10 +740,26 @@ $('remove').onclick = () => {
   render();
   refresh();
 };
-$('cols').onchange = () => {
-  s.cols = Number($('cols').value);
-  $('grid').style.setProperty('--cols', s.cols);
+// One button cycles 1 → 2 → 3 columns; its icon shows the current layout.
+function columnName(n) { return ['单列', '双列', '三列'][n - 1]; }
+function showCols() {
+  const grid = $('grid');
+  grid.style.setProperty('--cols', s.cols);
+  grid.dataset.cols = String(s.cols);
+  const gap = 2;
+  const width = (18 - gap * (s.cols - 1)) / s.cols;
+  const bars = Array.from({length: s.cols}, (_, i) =>
+    `<rect x="${3 + i * (width + gap)}" y="3" width="${width}" height="18" rx="1.5"/>`).join('');
+  $('cols').innerHTML = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">${bars}</svg>`;
+  const label = '布局：' + columnName(s.cols) + '（点击切换）';
+  $('cols').title = label;
+  $('cols').setAttribute('aria-label', label);
+}
+$('cols').onclick = () => {
+  s.cols = s.cols % 3 + 1;
+  showCols();
   save();
+  toast(columnName(s.cols));
 };
 $('theme').onchange = () => { s.theme = $('theme').value; save(); render(); refresh(); };
 $('interval').onchange = () => { s.interval = Number($('interval').value); save(); refresh(); };

@@ -411,10 +411,13 @@ try {
   await mobile.addInitScript(value => localStorage.setItem('checkpoint-view', JSON.stringify(value)), {...exported, tab: '出发', selectedLists: ['出发']});
   await mobile.goto(base);
   await pictures(mobile, 2);
-  for (const cols of [1, 2, 3]) {
-    await mobile.locator('#cols').selectOption(String(cols));
+  for (const cols of [2, 3, 1]) {
+    await mobile.locator('#cols').click();
     assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert.equal((await mobile.locator('#grid').evaluate(grid => getComputedStyle(grid).gridTemplateColumns)).split(' ').length, cols);
+    // A card's buttons stay on one row, whatever the column count.
+    assert.ok(await mobile.evaluate(() => [...document.querySelectorAll('#grid .info')].every(info =>
+      new Set([...info.querySelectorAll('button:not([hidden])')].map(b => Math.round(b.getBoundingClientRect().top))).size <= 1)));
   }
   // A card's refresh button must slide under the sticky header, not over it.
   const onTop = await mobile.evaluate(async () => {
@@ -455,7 +458,6 @@ try {
   await mobile.locator('#grid article').nth(1).getByRole('button',{name:'回到已儲存的畫面',exact:true}).tap();
   await mobile.waitForFunction(() => document.querySelectorAll('#grid .pic')[1].dataset.zoomed === 'false');
   await mobile.getByRole('button', {name:'全部',exact:true}).tap();
-  await mobile.locator('#cols').selectOption('1');
   const scrollPic = mobile.locator('#grid .pic').nth(1);
   const scrollCard = mobile.locator('#grid article').nth(1);
   await scrollCard.getByRole('button',{name:'調整縮放和位置',exact:true}).tap();

@@ -75,7 +75,22 @@ a{color:var(--link)}
 #full[open]{display:flex;flex-direction:column}
 #full-pic{flex:1;min-height:0}
 #full .pic{height:100%;aspect-ratio:auto;touch-action:none}
-@media(max-width:510px){main[style*="--cols: 3"] .info{flex-wrap:wrap}main[style*="--cols: 3"] .info b{flex-basis:100%}}
+/* Narrow cards (2 or 3 columns): small round icon buttons, no source tag, nothing wraps
+   except the name in 3 columns on a phone, which gets its own line above the buttons. */
+main[data-cols="2"] .info,main[data-cols="3"] .info{gap:3px;padding:3px 3px 3px 6px}
+main[data-cols="2"] .info .source-tag,main[data-cols="3"] .info .source-tag{display:none}
+main[data-cols="2"] .info button,main[data-cols="3"] .info button{height:var(--chip);min-height:var(--chip);padding:0 7px;font-size:12px;border-radius:7px}
+main[data-cols="2"] .info .icon,main[data-cols="3"] .info .icon{width:var(--chip);min-width:var(--chip);padding:0;font-size:14px}
+@media(max-width:560px){
+  main[data-cols="3"] .info{flex-wrap:wrap;justify-content:flex-end}
+  main[data-cols="3"] .info b{flex-basis:100%;font-size:11px}
+  main[data-cols="2"] .info b{font-size:11.5px}
+  /* Tiny three-column pictures: smaller overlays so they cover less of the view. */
+  main[data-cols="3"] .pic .refresh-camera{left:4px;top:4px;width:24px;height:24px;font-size:13px;border-width:1px}
+  main[data-cols="3"] .age,main[data-cols="3"] .image-error{height:20px;line-height:20px;font-size:10.5px;padding:0 5px;top:4px;right:4px;border-radius:5px;max-width:calc(100% - 34px)}
+  main[data-cols="3"] .image-error{top:auto;bottom:4px;max-width:calc(100% - 8px)}
+  main[data-cols="3"] .age[data-corner=bl]{top:auto;bottom:4px;left:4px}
+}
 
 
 .group-heading{grid-column:1/-1;margin:5px 1px 0;font-size:15px}
