@@ -198,3 +198,12 @@ test('a shared layout merges in without replacing the user\'s lists', async () =
   assert.deepEqual(Object.keys(mergeShared(mine, mine).groups), ['去', '回']);
   assert.deepEqual(shareSummary(shared), {lists: [{name: '去', count: 2}, {name: '週末', count: 1}], copies: 1, names: 2, sources: 0});
 });
+
+test('a full clock time near now stands in for a garbled date', async () => {
+  const {parseClockNear} = await import('../site/time.js');
+  const now = Date.UTC(2026, 11, 5, 5, 45, 0); // 13:45 in Singapore
+  assert.equal(parseClockNear('0-51252026 Sat 13:41:13 F', now), Date.UTC(2026, 11, 5, 5, 41, 13));
+  assert.equal(parseClockNear('2 626 Sat 3:25:14', now), null);
+  assert.equal(parseClockNear('xx 12:41:13', now), null);
+  assert.equal(parseClockNear('xx 23:58:00', Date.UTC(2026, 11, 5, 16, 1, 0)), Date.UTC(2026, 11, 5, 15, 58, 0));
+});

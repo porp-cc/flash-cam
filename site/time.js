@@ -37,6 +37,21 @@ export function parseStamp(text) {
   return null;
 }
 
+// When the date is garbled but a full hh:mm:ss is legible, that time is taken as today's (Singapore)
+// only if it falls within 15 minutes before or 5 minutes after now. A complete clock time landing
+// that close to the present is very unlikely to be chance.
+export function parseClockNear(text, now = Date.now()) {
+  const clean = text.normalize('NFKC').replace(/(\d)\s*:\s*(?=\d)/g, '$1:');
+  for (const [, hour, minute, second] of clean.matchAll(/(?<![\d:])([01]\d|2[0-3]):([0-5]\d):([0-5]\d)(?![\d:])/g)) {
+    const local = new Date(now + 8 * HOUR);
+    let stamp = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate(), Number(hour), Number(minute), Number(second)) - 8 * HOUR;
+    if (stamp - now > 12 * HOUR) stamp -= 24 * HOUR;
+    if (now - stamp > 12 * HOUR) stamp += 24 * HOUR;
+    if (stamp - now <= 5 * 60000 && now - stamp <= 15 * 60000) return stamp;
+  }
+  return null;
+}
+
 export function freshness(stamp, now = Date.now()) {
   const seconds = (now - stamp) / 1000;
   // Camera clocks drift a little and many show no seconds, so a few minutes ahead is still "now".

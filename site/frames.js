@@ -120,7 +120,7 @@ export function frameStore(providers, getSettings, onChange) {
     if (entry.checkedRoi === entry.hash + region) return;
     const hash = entry.hash;
     const blob = entry.blob;
-    const key = 'v7:' + hash + ':' + region;
+    const key = 'v8:' + hash + ':' + region;
     entry.checkedRoi = hash + region;
     entry.stamp = null;
     entry.ocrClip = null;

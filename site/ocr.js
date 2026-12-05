@@ -1,4 +1,4 @@
-import {parseStamp} from './time.js';
+import {parseClockNear, parseStamp} from './time.js';
 
 let engine;
 let queue = Promise.resolve();
@@ -254,6 +254,7 @@ export function readStamp(key, blob, customRoi, stillRelevant) {
       // clock is accepted at once; a distant one only when a second attempt reads the same minute,
       // so a camera that really stopped still shows its old time, but a one-off misread does not.
       const distant = new Map();
+      let clockOnly = null;
       const regions = customRoi ? [customRoi] : DEFAULT_REGIONS;
       // If nothing parses, report the area that looks most like a line of text, so the card can
       // show the camera's own clock instead.
@@ -273,7 +274,10 @@ export function readStamp(key, blob, customRoi, stillRelevant) {
           }
           const {data} = await worker.recognize(render(area, ink));
           const stamp = parseStamp(data.text);
-          if (stamp === null) continue;
+          if (stamp === null) {
+            clockOnly ??= parseClockNear(data.text);
+            continue;
+          }
           // A camera clock is not far ahead of real time: that is a misread digit (08-12 for 05-12).
           if (stamp > Date.now() + 30 * 60000) continue;
           if (Date.now() - stamp < 6 * 3600000) return {stamp};
@@ -284,6 +288,8 @@ export function readStamp(key, blob, customRoi, stillRelevant) {
           if (seen.count >= 2) return seen.result;
         }
       }
+      // Nothing gave a full date, but one attempt read a complete time close to now.
+      if (clockOnly !== null) return {stamp: clockOnly};
       // Six or more character-sized shapes is a fair sign of a clock line worth showing.
       return {error: '时间戳解析失败', clip: clip && clip.characters >= 6 ? clip.region : null};
     } catch {
