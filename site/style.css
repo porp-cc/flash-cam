@@ -141,6 +141,7 @@ html{overscroll-behavior-y:none}
 .card-name b{display:block}
 .age{border:0;min-height:0;cursor:default}
 .age.can-edit{pointer-events:auto;cursor:pointer;text-decoration:underline}
+.age.can-toggle{pointer-events:auto;cursor:pointer;font-variant-numeric:tabular-nums}
 .catalog-status{color:var(--muted);font-size:12px}
 .refresh-icon{display:inline-block}
 .refreshing .refresh-icon,.refresh-camera[aria-busy=true] .refresh-icon{animation:checkpoint-turn .8s linear infinite}

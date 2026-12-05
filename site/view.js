@@ -19,6 +19,14 @@ export function button(label, action, title = '') {
   return element;
 }
 
+// Tapping a time tag switches every card between "N 分钟前" and the camera's own clock time.
+let showClock = globalThis.localStorage?.getItem('checkpoint-age-clock') === '1';
+function clockLabel(stamp) {
+  const options = {timeZone: 'Asia/Singapore', hour12: false};
+  const time = new Date(stamp).toLocaleTimeString('zh-CN', {...options, hour: '2-digit', minute: '2-digit', second: '2-digit'});
+  const day = date => new Date(date).toLocaleDateString('zh-CN', {...options, month: '2-digit', day: '2-digit'});
+  return day(stamp) === day(Date.now()) ? time : day(stamp) + ' ' + time;
+}
 const frameClock = stamp => new Date(stamp).toLocaleString('zh-CN',{timeZone:'Asia/Singapore',hour12:false}) + ' UTC+8';
 
 export function frameIssue(frame) {
@@ -40,7 +48,13 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
   img.alt = camera.name;
   img.draggable = false;
   img.decoding = 'async';
-  const age = button('等待画面', () => { if (frameIssue(entry)) openOcr?.(); });
+  const age = button('等待画面', () => {
+    if (frameIssue(entry)) return void openOcr?.();
+    if (entry?.stamp == null || (entry?.camera?.useLastModified ?? camera.useLastModified)) return;
+    showClock = !showClock;
+    try { localStorage.setItem('checkpoint-age-clock', showClock ? '1' : '0'); } catch {}
+    tick();
+  });
   age.className = 'age';
   const error = node('span', 'image-error');
   error.hidden = true;
@@ -305,8 +319,11 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
     const mode = entry?.camera?.useLastModified ?? camera.useLastModified;
     const issue = frameIssue(entry);
     const interactive = Boolean(issue && openOcr);
+    age.removeAttribute('aria-label');
+    const toggles = !issue && !mode && entry?.stamp != null;
     age.classList.toggle('can-edit', interactive);
-    age.tabIndex = interactive ? 0 : -1;
+    age.classList.toggle('can-toggle', toggles);
+    age.tabIndex = interactive || toggles ? 0 : -1;
     age.dataset.level = '';
     age.dataset.issue = String(Boolean(issue));
     // A read time sits top-right; only a failed read moves down, out of the way of the photo.
@@ -328,9 +345,10 @@ export function makePicture(camera, tab, slot, settings, persist, sync, swipe, o
       age.title = issue.detail;
     } else if (entry?.stamp != null) {
       const result = freshness(entry.stamp);
-      age.textContent = result.label;
+      age.textContent = showClock && result.label !== '时间戳异常' ? clockLabel(entry.stamp) : result.label;
       age.dataset.level = result.level;
-      age.title = frameClock(entry.stamp);
+      age.title = frameClock(entry.stamp) + '（點擊切換顯示' + (showClock ? '多久以前' : '圖上時間') + '）';
+      age.setAttribute('aria-label', age.textContent + '，' + age.title);
     } else {
       age.textContent = camera.unavailable ? '图源已停更' : entry?.src ? '识别时间中' : '等待画面';
       age.title = age.textContent;
