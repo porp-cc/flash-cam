@@ -169,8 +169,17 @@ function fontColour(area, tolerance) {
   return ink;
 }
 
+function dark(area, threshold) {
+  const ink = new Uint8Array(area.w * area.h);
+  for (let i = 0; i < ink.length; i++) {
+    const d = area.data;
+    ink[i] = d[i * 4] * .299 + d[i * 4 + 1] * .587 + d[i * 4 + 2] * .114 < threshold ? 1 : 0;
+  }
+  return ink;
+}
+
 // Cheapest first; stop at the first reading that parses as a date and time.
-const ATTEMPTS = [
+const BRIGHT_TEXT = [
   (area) => bright(area, 160),
   (area) => bright(area, 190),
   (area, width, height) => glyphs(area, bright(area, 180), true, width, height),
@@ -182,6 +191,21 @@ const ATTEMPTS = [
   (area, width, height) => glyphs(area, fontColour(area, 60), true, width, height),
   (area, width, height) => glyphs(area, fontColour(area, 90), false, width, height)
 ];
+// Some cameras print a black clock, which sits on bright sky (EDL).
+const DARK_TEXT = [
+  (area) => dark(area, 70),
+  (area) => dark(area, 100),
+  (area, width, height) => glyphs(area, dark(area, 80), true, width, height),
+  (area, width, height) => glyphs(area, dark(area, 55), false, width, height)
+];
+
+// A bright area most likely carries dark text, so try those first there.
+function attemptsFor(area) {
+  let sum = 0;
+  const {data} = area;
+  for (let i = 0; i < data.length; i += 4) sum += data[i] * .299 + data[i + 1] * .587 + data[i + 2] * .114;
+  return sum / (data.length / 4) > 135 ? [...DARK_TEXT, ...BRIGHT_TEXT] : [...BRIGHT_TEXT, ...DARK_TEXT];
+}
 
 // Beat the Jam swaps an offline camera for a black "CAM DOWN" card; there is no clock to read.
 function offline(bitmap) {
@@ -215,7 +239,7 @@ export function readStamp(key, blob, customRoi, stillRelevant) {
       let clip = customRoi ? {region: customRoi, characters: Infinity} : null;
       for (const region of regions) {
         const area = crop(bitmap, region);
-        for (const attempt of ATTEMPTS) {
+        for (const attempt of attemptsFor(area)) {
           if (!stillRelevant()) return null;
           const ink = attempt(area, bitmap.width * area.k, bitmap.height * area.k);
           if (!ink) continue;
