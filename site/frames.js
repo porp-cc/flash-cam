@@ -120,7 +120,7 @@ export function frameStore(providers, getSettings, onChange) {
     if (entry.checkedRoi === entry.hash + region) return;
     const hash = entry.hash;
     const blob = entry.blob;
-    const key = 'v9:' + hash + ':' + region;
+    const key = 'v10:' + hash + ':' + region;
     entry.checkedRoi = hash + region;
     entry.stamp = null;
     entry.ocrClip = null;
@@ -191,7 +191,7 @@ export function frameStore(providers, getSettings, onChange) {
     const camera = entry.camera;
     // Refresh pressed on a card whose time failed or looks wrong: run OCR again on the current
     // picture now, even when the picture itself is too recent to fetch again.
-    const doubtful = entry.ocrError || (entry.stamp != null && entry.stamp - Date.now() > 300000);
+    const doubtful = entry.ocrError || (entry.stamp != null && entry.stamp - Date.now() > 60000);
     if (task.force && doubtful && entry.blob && !camera.provider) {
       entry.checkedRoi = '';
       entry.ocrFresh = true;

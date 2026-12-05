@@ -309,8 +309,9 @@ export function readStamp(key, blob, customRoi, stillRelevant) {
             clockOnly ??= parseClockNear(data.text);
             continue;
           }
-          // A camera clock is not far ahead of real time: that is a misread digit (08-12 for 05-12).
-          if (stamp > Date.now() + 30 * 60000) continue;
+          // A camera clock is not ahead of real time: a later reading is a misread digit
+          // (13:47 for 13:41, 08-12 for 05-12), so keep trying the other treatments.
+          if (stamp > Date.now() + 2 * 60000) continue;
           if (Date.now() - stamp < 6 * 3600000) return {stamp};
           const minute = Math.round(stamp / 60000);
           const seen = distant.get(minute) || {count: 0, result: {stamp}};

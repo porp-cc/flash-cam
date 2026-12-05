@@ -38,7 +38,7 @@ export function parseStamp(text) {
 }
 
 // When the date is garbled but a full hh:mm:ss is legible, that time is taken as today's (Singapore)
-// only if it falls within 15 minutes before or 5 minutes after now. A complete clock time landing
+// only if it falls within 15 minutes before or 2 minutes after now. A complete clock time landing
 // that close to the present is very unlikely to be chance.
 export function parseClockNear(text, now = Date.now()) {
   const clean = text.normalize('NFKC').replace(/(\d)\s*:\s*(?=\d)/g, '$1:');
@@ -47,19 +47,18 @@ export function parseClockNear(text, now = Date.now()) {
     let stamp = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate(), Number(hour), Number(minute), Number(second)) - 8 * HOUR;
     if (stamp - now > 12 * HOUR) stamp -= 24 * HOUR;
     if (now - stamp > 12 * HOUR) stamp += 24 * HOUR;
-    if (stamp - now <= 5 * 60000 && now - stamp <= 15 * 60000) return stamp;
+    if (stamp - now <= 2 * 60000 && now - stamp <= 15 * 60000) return stamp;
   }
   return null;
 }
 
 export function freshness(stamp, now = Date.now()) {
   const seconds = (now - stamp) / 1000;
-  // Camera clocks drift a little and many show no seconds, so a few minutes ahead is still "now".
-  if (seconds < -300) return {label: '时间戳异常', level: ''};
+  if (seconds < -60) return {label: '时间戳异常', level: ''};
   if (seconds < 60) return {label: '刚刚', level: 'fresh'};
-  const minutes = Math.floor(seconds / 60);
-  const label = minutes < 60 ? minutes + ' 分钟前' : Math.floor(minutes / 60) + ' 小时 ' + minutes % 60 + ' 分前';
-  return {label, level: seconds <= 300 ? 'fresh' : seconds <= 600 ? 'late' : 'old'};
+  if (seconds >= 3600) return {label: '旧图', level: 'old'};
+  if (seconds > 1800) return {label: '超过30分钟', level: 'old'};
+  return {label: Math.floor(seconds / 60) + ' 分钟前', level: seconds <= 300 ? 'fresh' : seconds <= 600 ? 'late' : 'old'};
 }
 
 export function retryAt(value, now = Date.now()) {

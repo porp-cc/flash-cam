@@ -391,7 +391,7 @@ try {
     await page.getByRole('button', {name: '出发', exact: true}).click();
     await page.getByRole('button', {name: '回', exact: true}).click();
     await pictures(page, 1);
-    assert.match(await age.textContent(), /刚刚|分钟前|小时/);
+    assert.match(await age.textContent(), /刚刚|分钟前|超过30分钟|旧图/);
     assert.equal((await data(page)).worker, '');
     await context.setOffline(true);
     await page.reload();
