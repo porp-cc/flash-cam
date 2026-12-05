@@ -214,7 +214,38 @@ function extremes(area, high, low, saturation = 48) {
   }
   return ink;
 }
+// Each character judged against its own surroundings: a pixel is ink when it is near-white and
+// clearly brighter than the area around it, or near-black and clearly darker. A dark roof
+// touching a black digit is dark all over, so it is not much darker than its own surroundings.
+function local(area, delta, radiusShare) {
+  const {w, h, data} = area;
+  const lum = new Float32Array(w * h);
+  for (let i = 0; i < lum.length; i++) lum[i] = data[i * 4] * .299 + data[i * 4 + 1] * .587 + data[i * 4 + 2] * .114;
+  const sums = new Float64Array((w + 1) * (h + 1));
+  for (let y = 0; y < h; y++) {
+    let row = 0;
+    for (let x = 0; x < w; x++) {
+      row += lum[y * w + x];
+      sums[(y + 1) * (w + 1) + x + 1] = sums[y * (w + 1) + x + 1] + row;
+    }
+  }
+  const r = Math.max(4, Math.round(h * radiusShare));
+  const ink = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.max(0, y - r), y1 = Math.min(h, y + r + 1);
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.max(0, x - r), x1 = Math.min(w, x + r + 1);
+      const mean = (sums[y1 * (w + 1) + x1] - sums[y0 * (w + 1) + x1] - sums[y1 * (w + 1) + x0] + sums[y0 * (w + 1) + x0]) / ((x1 - x0) * (y1 - y0));
+      const i = y * w + x, v = lum[i];
+      const grey = Math.max(data[i * 4], data[i * 4 + 1], data[i * 4 + 2]) - Math.min(data[i * 4], data[i * 4 + 1], data[i * 4 + 2]) < 60;
+      ink[i] = grey && ((v > 165 && v - mean > delta) || (v < 95 && mean - v > delta)) ? 1 : 0;
+    }
+  }
+  return ink;
+}
 const MIXED_TEXT = [
+  (area, width, height) => glyphs(area, local(area, 45, .2), true, width, height),
+  (area, width, height) => glyphs(area, local(area, 30, .35), true, width, height),
   (area, width, height) => glyphs(area, extremes(area, 205, 60), true, width, height),
   (area, width, height) => glyphs(area, extremes(area, 222, 45), true, width, height),
   (area, width, height) => glyphs(area, extremes(area, 190, 75), false, width, height)

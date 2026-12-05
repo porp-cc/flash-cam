@@ -120,14 +120,16 @@ export function frameStore(providers, getSettings, onChange) {
     if (entry.checkedRoi === entry.hash + region) return;
     const hash = entry.hash;
     const blob = entry.blob;
-    const key = 'v8:' + hash + ':' + region;
+    const key = 'v9:' + hash + ':' + region;
     entry.checkedRoi = hash + region;
     entry.stamp = null;
     entry.ocrClip = null;
     entry.ocrError = '';
     onChange(camera.id);
     const stillRelevant = () => states.get(camera.id) === entry && entry.hash === hash && !entry.camera.useLastModified && roiKey(entry.camera) === region;
-    const saved = await read('ocr', key);
+    // A manual refresh of a failed or doubtful reading skips the cached result and reads again.
+    const saved = entry.ocrFresh ? null : await read('ocr', key);
+    entry.ocrFresh = false;
     const result = saved?.result || await readStamp(key, blob, camera.roi, stillRelevant);
     if (result && result.error !== 'OCR 引擎错误' && !saved) void put('ocr', {key, result}, 300);
     if (!stillRelevant()) return;
@@ -187,6 +189,14 @@ export function frameStore(providers, getSettings, onChange) {
     await entry.ready;
     if (states.get(entry.camera.id) !== entry || !task.eligible.some(check => check())) return;
     const camera = entry.camera;
+    // Refresh pressed on a card whose time failed or looks wrong: run OCR again on the current
+    // picture now, even when the picture itself is too recent to fetch again.
+    const doubtful = entry.ocrError || (entry.stamp != null && entry.stamp - Date.now() > 300000);
+    if (task.force && doubtful && entry.blob && !camera.provider) {
+      entry.checkedRoi = '';
+      entry.ocrFresh = true;
+      void identify(camera, entry);
+    }
     const settings = getSettings();
     const route = camera.proxy && settings.worker ? settings.worker : '';
     if (route !== entry.route) {

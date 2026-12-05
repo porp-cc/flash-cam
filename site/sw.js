@@ -1,4 +1,4 @@
-const VERSION = '0.6.21';
+const VERSION = '0.6.22';
 const shellName = 'checkpoint-shell-' + VERSION + '-' + self.registration.scope;
 const opaqueName = 'checkpoint-opaque-' + self.registration.scope;
 const scope = new URL(self.registration.scope);
