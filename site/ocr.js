@@ -199,12 +199,31 @@ const DARK_TEXT = [
   (area, width, height) => glyphs(area, dark(area, 55), false, width, height)
 ];
 
+// Some clocks flip each character between white and black to stand out from what is behind it
+// (BSI). The text is grey either way, so keep near-white and near-black pixels with little colour;
+// the glyph filter then drops the large bright or dark patches of the scene.
+function extremes(area, high, low, saturation = 48) {
+  const {data} = area;
+  const ink = new Uint8Array(area.w * area.h);
+  for (let i = 0; i < ink.length; i++) {
+    const r = data[i * 4], g = data[i * 4 + 1], b = data[i * 4 + 2];
+    const lum = r * .299 + g * .587 + b * .114;
+    ink[i] = (lum > high || lum < low) && Math.max(r, g, b) - Math.min(r, g, b) < saturation ? 1 : 0;
+  }
+  return ink;
+}
+const MIXED_TEXT = [
+  (area, width, height) => glyphs(area, extremes(area, 205, 60), true, width, height),
+  (area, width, height) => glyphs(area, extremes(area, 222, 45), true, width, height),
+  (area, width, height) => glyphs(area, extremes(area, 190, 75), false, width, height)
+];
+
 // A bright area most likely carries dark text, so try those first there.
 function attemptsFor(area) {
   let sum = 0;
   const {data} = area;
   for (let i = 0; i < data.length; i += 4) sum += data[i] * .299 + data[i + 1] * .587 + data[i + 2] * .114;
-  return sum / (data.length / 4) > 135 ? [...DARK_TEXT, ...BRIGHT_TEXT] : [...BRIGHT_TEXT, ...DARK_TEXT];
+  return sum / (data.length / 4) > 135 ? [...DARK_TEXT, ...BRIGHT_TEXT, ...MIXED_TEXT] : [...BRIGHT_TEXT, ...DARK_TEXT, ...MIXED_TEXT];
 }
 
 // Beat the Jam swaps an offline camera for a black "CAM DOWN" card; there is no clock to read.
@@ -253,7 +272,9 @@ export function readStamp(key, blob, customRoi, stillRelevant) {
           const {data} = await worker.recognize(render(area, ink));
           const stamp = parseStamp(data.text);
           if (stamp === null) continue;
-          if (Math.abs(Date.now() - stamp) < 6 * 3600000) return {stamp};
+          // A camera clock is not far ahead of real time: that is a misread digit (08-12 for 05-12).
+          if (stamp > Date.now() + 30 * 60000) continue;
+          if (Date.now() - stamp < 6 * 3600000) return {stamp};
           const minute = Math.round(stamp / 60000);
           const seen = distant.get(minute) || {count: 0, result: {stamp}};
           seen.count++;
