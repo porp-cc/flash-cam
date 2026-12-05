@@ -483,6 +483,22 @@ $('rename-image-form').onsubmit = event => {
   commitName($('rename-image-label').value.trim());
 };
 
+// Another tab or window of the app saved its settings (for example a preset shortcut opened in a
+// new tab). Take them over, so this page never writes its older lists back over them later.
+window.addEventListener('storage', event => {
+  if (event.key !== 'checkpoint-view' || event.newValue == null) return;
+  const next = loadSettings();
+  if (!next.readable) return;
+  for (const key of Object.keys(s)) delete s[key];
+  Object.assign(s, next.settings);
+  if (!defaults.length) return;
+  ++viewRevision;
+  cameras = catalog(defaults, s, ocrProfiles);
+  render();
+  if ($('settings').open) manage();
+  refresh();
+});
+
 function cameraChanged(group) {
   ++viewRevision;
   cameras = catalog(defaults, s, ocrProfiles);

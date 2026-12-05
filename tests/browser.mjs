@@ -526,10 +526,17 @@ try {
     } finally { await writeFile(path, original); }
   }
   // A preset shortcut loads straight away, with no merge-or-replace prompt.
+  // An app tab already open elsewhere takes the preset over instead of saving its old lists back.
+  const older = await context.newPage();
+  await older.goto(base);
   await page.goto(new URL('commute/', base).href);
   await page.waitForFunction(() => location.hash === '' && JSON.parse(localStorage.getItem('checkpoint-view') || '{}').groups?.['去']?.length === 6);
   assert.equal(await page.locator('#share-in').isVisible(), false);
   assert.deepEqual(await page.locator('#tabs [aria-pressed=true]').allTextContents(), ['去']);
-  console.log('PASS /commute shortcut loads its preset without a prompt');
+  await older.waitForFunction(() => document.querySelectorAll('#tabs button').length && [...document.querySelectorAll('#tabs button')].some(b => b.textContent === '去'));
+  await older.getByRole('button', {name: '回', exact: true}).click();
+  assert.equal(JSON.parse(await page.evaluate(() => localStorage.getItem('checkpoint-view'))).groups['去'].length, 6);
+  await older.close();
+  console.log('PASS /commute shortcut loads its preset without a prompt, and other open tabs follow it');
   assert.deepEqual(unexpected, []);
 } finally { await context.close(); }
