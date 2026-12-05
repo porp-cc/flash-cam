@@ -24,7 +24,7 @@ const frameClock = stamp => new Date(stamp).toLocaleString('zh-CN',{timeZone:'As
 export function frameIssue(frame) {
   if (!frame || frame.camera?.useLastModified) return null;
   if (frame.stamp != null && freshness(frame.stamp).label === '时间戳异常') {
-    return {label:'時間戳異常',detail:'辨識到 ' + frameClock(frame.stamp) + '，比裝置目前時間快超過 1 分鐘。請確認畫面裡辨識到的數字，以及裝置時間。'};
+    return {label:'時間戳異常',detail:'辨識到 ' + frameClock(frame.stamp) + '，比裝置目前時間快超過 5 分鐘。請確認畫面裡辨識到的數字，以及裝置時間。'};
   }
   const error = frame.ocrError;
   if (!error) return null;

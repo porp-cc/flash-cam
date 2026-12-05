@@ -35,7 +35,8 @@ test('embedded dates, real calendar validation and Singapore time', () => {
   assert.equal(parseStamp('01/01/2026 00:01'), Date.parse('2025-12-31T16:01:00Z'));
   assert.deepEqual([59, 300, 301, 600, 601].map(seconds => freshness(0, seconds * 1000).level), ['fresh', 'fresh', 'late', 'late', 'old']);
   assert.equal(freshness(0, 59000).label, '刚刚');
-  assert.equal(freshness(120000, 0).label, '时间戳异常');
+  assert.equal(freshness(120000, 0).label, '刚刚');
+  assert.equal(freshness(400000, 0).label, '时间戳异常');
   assert.equal(retryAt('120', 1000), 121000);
   assert.equal(retryAt('Fri, 04 Dec 2026 08:45:00 GMT', 1000), expected);
 });
@@ -161,9 +162,9 @@ test('a marked camera uses upstream metadata and preserves its visual OCR region
 });
 
 test('timestamp warnings explain a future stamp, with silence for a marked source', () => {
-  const future = {stamp: Date.now() + 120000, camera:{}};
+  const future = {stamp: Date.now() + 400000, camera:{}};
   assert.equal(frameIssue(future).label,'時間戳異常');
-  assert.match(frameIssue(future).detail,/快超過 1 分鐘/);
+  assert.match(frameIssue(future).detail,/快超過 5 分鐘/);
   assert.equal(frameIssue({ocrError:'时间戳解析失败',camera:{useLastModified:true}}),null);
 });
 

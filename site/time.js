@@ -39,7 +39,8 @@ export function parseStamp(text) {
 
 export function freshness(stamp, now = Date.now()) {
   const seconds = (now - stamp) / 1000;
-  if (seconds < -60) return {label: '时间戳异常', level: ''};
+  // Camera clocks drift a little and many show no seconds, so a few minutes ahead is still "now".
+  if (seconds < -300) return {label: '时间戳异常', level: ''};
   if (seconds < 60) return {label: '刚刚', level: 'fresh'};
   const minutes = Math.floor(seconds / 60);
   const label = minutes < 60 ? minutes + ' 分钟前' : Math.floor(minutes / 60) + ' 小时 ' + minutes % 60 + ' 分前';
